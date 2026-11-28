@@ -136,6 +136,21 @@ def client_ip(request: Request) -> str:
     return ip
 
 
+def is_internet(request: Request) -> bool:
+    """Запрос пришёл из публичного интернета (Cloudflare Tunnel или Tailscale Funnel),
+    а не с этого компьютера и не с устройства вашей сети Tailscale."""
+    if not (request.client and request.client.host in ("127.0.0.1", "::1")):
+        return False
+    if request.headers.get("cf-connecting-ip"):
+        return True
+    host = request.headers.get("host", "").split(":")[0].lower()
+    # Tailscale добавляет Tailscale-User-Login только своим устройствам; через Funnel его нет
+    # (и подделать его нельзя — Tailscale вырезает этот заголовок из входящих запросов)
+    if host.endswith(".ts.net") and not request.headers.get("tailscale-user-login"):
+        return True
+    return False
+
+
 # --- аутентификация --------------------------------------------------------
 @dataclass
 class Principal:
@@ -198,7 +213,7 @@ class LoginIn(BaseModel):
 @app.post("/api/auth/login")
 def login(body: LoginIn, request: Request):
     ip = client_ip(request)
-    if not CFG.internet_login and request.headers.get("cf-connecting-ip"):
+    if not CFG.internet_login and is_internet(request):
         raise HTTPException(403, "Вход по паролю из интернета отключён. Гостевые ссылки работают.")
     ukey, ikey = "u:" + body.username.lower(), "ip:" + ip
     if LIMITER.blocked(ukey) or LIMITER.blocked(ikey, limit=CFG.max_login_attempts * 4):
