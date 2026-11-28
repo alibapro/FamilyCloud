@@ -18,7 +18,8 @@ class Config:
     max_file_bytes: int
     chunk_max_bytes: int
     min_free_bytes: int
-    trust_proxy: bool        # доверять X-Forwarded-For от 127.0.0.1 (tailscale serve)
+    trust_proxy: bool        # доверять CF-Connecting-IP / X-Forwarded-For от 127.0.0.1 (Cloudflare, tailscale serve)
+    internet_login: bool     # разрешить вход по паролю через Cloudflare (из интернета)
 
     @property
     def meta_dir(self) -> Path:
@@ -55,4 +56,5 @@ def load(path: str | os.PathLike | None = None) -> Config:
         chunk_max_bytes=int(sec.get("chunk_max_mb", 16)) * 1024**2,
         min_free_bytes=int(float(st.get("min_free_gb", 5)) * 1024**3),
         trust_proxy=bool(srv.get("trust_proxy", True)),
+        internet_login=bool(sec.get("internet_login", True)),
     )

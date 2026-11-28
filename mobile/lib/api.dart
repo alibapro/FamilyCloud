@@ -89,14 +89,25 @@ class Api {
   }
 
   /// Завершение: сервер пересчитывает SHA-256, кладёт файл в папку и делает копию на 2-й диск.
+  /// Проверка идёт в фоне (через Cloudflare один запрос ограничен 100 с) — опрашиваем статус.
   Future<Map<String, dynamic>> complete(String uploadId) async {
     final r = await _c
-        .post(_u('/api/uploads/$uploadId/complete'), headers: _headers)
-        .timeout(const Duration(minutes: 30));
+        .post(_u('/api/uploads/$uploadId/complete', {'background': '1'}), headers: _headers)
+        .timeout(const Duration(minutes: 2));
     if (r.statusCode == 409) {
       return {'status': 'incomplete', 'offset': (_decode(r)['offset'] as num?)?.toInt() ?? 0};
     }
-    return _check(r);
+    var b = _check(r);
+    final deadline = DateTime.now().add(const Duration(hours: 2));
+    while (b['state'] == 'processing' && DateTime.now().isBefore(deadline)) {
+      await Future.delayed(const Duration(seconds: 2));
+      b = _check(await _c.get(_u('/api/uploads/$uploadId'), headers: _headers).timeout(const Duration(seconds: 30)));
+    }
+    if (b['state'] == 'failed') throw ApiException(422, b['detail']?.toString() ?? 'Ошибка сохранения на сервере');
+    if (b['state'] != 'done') {
+      return {'status': 'incomplete', 'offset': (b['offset'] as num?)?.toInt() ?? 0};
+    }
+    return b;
   }
 
   /// Возвращает хеши, которые надёжно лежат на сервере (на обоих дисках).

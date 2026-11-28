@@ -54,6 +54,20 @@ CREATE TABLE IF NOT EXISTS audit(
     ip TEXT,
     detail TEXT
 );
+-- ссылки-приглашения для загрузки без аккаунта
+CREATE TABLE IF NOT EXISTS links(
+    id INTEGER PRIMARY KEY,
+    owner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    token_hash TEXT UNIQUE NOT NULL,
+    label TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL,
+    max_bytes INTEGER NOT NULL,
+    max_files INTEGER,
+    used_bytes INTEGER NOT NULL DEFAULT 0,
+    used_files INTEGER NOT NULL DEFAULT 0,
+    revoked INTEGER NOT NULL DEFAULT 0
+);
 CREATE INDEX IF NOT EXISTS idx_files_user ON files(user_id);
 CREATE INDEX IF NOT EXISTS idx_files_unmirrored ON files(mirrored);
 """
@@ -78,9 +92,18 @@ def conn(cfg):
         c.close()
 
 
+def _add_column(c, table: str, col: str, ddl: str) -> None:
+    cols = {r["name"] for r in c.execute(f"PRAGMA table_info({table})")}
+    if col not in cols:
+        c.execute(f"ALTER TABLE {table} ADD COLUMN {ddl}")
+
+
 def init(cfg) -> None:
     with conn(cfg) as c:
         c.executescript(SCHEMA)
+        # миграции для баз, созданных прошлой версией
+        _add_column(c, "uploads", "link_id", "link_id INTEGER")
+        _add_column(c, "files", "link_id", "link_id INTEGER")
 
 
 def audit(c: sqlite3.Connection, user_id, event: str, ip: str | None = None, detail: str | None = None) -> None:

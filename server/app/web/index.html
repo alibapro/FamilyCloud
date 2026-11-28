@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex, nofollow">
+  <title>FamilyCloud</title>
+  <link rel="icon" href="/static/icon.svg">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand"><img src="/static/icon.svg" alt=""><span>FamilyCloud</span></div>
+    <nav id="nav" hidden>
+      <button data-tab="upload" class="tab active">Загрузить</button>
+      <button data-tab="files" class="tab">Мои файлы</button>
+      <button data-tab="links" class="tab">Ссылки</button>
+      <button id="logout" class="ghost">Выйти</button>
+    </nav>
+  </header>
+
+  <main>
+    <!-- Вход -->
+    <section id="view-login" class="card narrow" hidden>
+      <h1>Вход</h1>
+      <form id="login-form">
+        <label>Логин <input name="username" autocomplete="username" required></label>
+        <label>Пароль <input name="password" type="password" autocomplete="current-password" required></label>
+        <button type="submit" class="primary">Войти</button>
+        <p class="error" id="login-error"></p>
+      </form>
+    </section>
+
+    <!-- Гостевая загрузка по ссылке -->
+    <section id="view-guest" hidden>
+      <div class="card">
+        <h1 id="guest-title">Загрузка файлов</h1>
+        <p class="muted" id="guest-info"></p>
+      </div>
+    </section>
+
+    <!-- Загрузка -->
+    <section id="view-upload" hidden>
+      <label class="drop" id="drop">
+        <input type="file" id="picker" multiple hidden>
+        <div class="drop-icon">⬆</div>
+        <div class="drop-title">Перетащите фото и видео сюда</div>
+        <div class="muted">или нажмите, чтобы выбрать файлы</div>
+      </label>
+      <p class="muted small" id="upload-hint">Не закрывайте страницу, пока идёт загрузка. При обрыве связи загрузка продолжится сама.</p>
+      <ul class="queue" id="queue"></ul>
+    </section>
+
+    <!-- Мои файлы -->
+    <section id="view-files" hidden>
+      <div class="row between">
+        <p class="muted" id="files-summary"></p>
+        <button id="refresh-files" class="ghost">Обновить</button>
+      </div>
+      <div class="grid" id="grid"></div>
+      <button id="more-files" class="ghost wide" hidden>Показать ещё</button>
+    </section>
+
+    <!-- Ссылки -->
+    <section id="view-links" hidden>
+      <div class="card">
+        <h2>Новая ссылка для загрузки</h2>
+        <p class="muted small">Тот, у кого есть ссылка, сможет только загружать фото и видео в папку «Входящие/название». Видеть ваши файлы он не сможет.</p>
+        <form id="link-form" class="link-form">
+          <label>Название <input name="label" maxlength="60" placeholder="Свадьба Айгерим" required></label>
+          <label>Срок, дней <input name="days" type="number" min="1" max="365" value="7" required></label>
+          <label>Лимит, ГБ <input name="max_gb" type="number" min="1" max="2000" step="1" value="20" required></label>
+          <label>Макс. файлов <input name="max_files" type="number" min="1" placeholder="без ограничения"></label>
+          <button type="submit" class="primary">Создать ссылку</button>
+        </form>
+        <div id="new-link" class="new-link" hidden>
+          <p><b>Ссылка создана.</b> Скопируйте её сейчас — потом увидеть её снова будет нельзя (хранится только в зашифрованном виде).</p>
+          <div class="row"><input id="new-link-url" readonly><button id="copy-link" class="primary">Копировать</button></div>
+        </div>
+      </div>
+      <h2>Мои ссылки</h2>
+      <ul class="links" id="links"></ul>
+    </section>
+  </main>
+
+  <div class="viewer" id="viewer" hidden>
+    <div class="viewer-body" id="viewer-body"></div>
+    <div class="viewer-bar">
+      <span id="viewer-name"></span>
+      <a id="viewer-dl" class="primary btn">Скачать</a>
+      <button id="viewer-close" class="ghost">Закрыть</button>
+    </div>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
