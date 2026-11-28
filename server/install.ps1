@@ -28,6 +28,9 @@ Step "3. Где хранить файлы"
 if (-not (Test-Path "config.toml")) {
     $primary = Ask "Папка для хранения" "D:\FamilyCloud"
     $mirror  = Ask "Папка-копия на ДРУГОМ физическом диске (пусто = без копии)" ""
+    # если указан корень диска (E:\ или E:), кладём в папку FamilyCloud на нём
+    if ($primary -match '^[A-Za-z]:\\?$') { $primary = $primary.Substring(0,2) + '\FamilyCloud' }
+    if ($mirror  -match '^[A-Za-z]:\\?$') { $mirror  = $mirror.Substring(0,2)  + '\FamilyCloud' }
     $net     = Ask "Разрешить вход по паролю из интернета? (да/нет; нет = снаружи работают только гостевые ссылки)" "да"
     $cfg = Get-Content "config.example.toml" -Raw -Encoding UTF8
     $cfg = $cfg -replace 'primary = "[^"]*"', ('primary = "' + ($primary -replace '\\', '/') + '"')
@@ -45,7 +48,11 @@ $mirrorPath  = ([regex]::Match($cfgText, 'mirror = "([^"]*)"').Groups[1].Value) 
 Step "4. Пользователь"
 $users = & .\.venv\Scripts\python.exe cli.py users
 if (-not $users) {
-    $u = Ask "Логин администратора (латиница)" $env:USERNAME.ToLower()
+    do {
+        $u = Ask "Логин администратора (латиница и цифры, без @ — это НЕ пароль)" "alibek"
+        $ok = $u -match '^[a-zA-Z0-9_.-]{2,32}$'
+        if (-not $ok) { Write-Host "Недопустимый логин, попробуйте ещё раз" -ForegroundColor Yellow }
+    } until ($ok)
     & .\.venv\Scripts\python.exe cli.py adduser $u --admin
 } else {
     Write-Host "Пользователи уже есть:"; $users
