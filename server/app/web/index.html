@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
   <meta name="robots" content="noindex, nofollow">
-  <title>FamilyCloud</title>
+  <title>FamilyCloud — семейный альбом</title>
   <link rel="icon" href="/static/icon.svg">
   <link rel="stylesheet" href="/static/style.css">
 </head>
@@ -13,8 +13,10 @@
   <header class="top">
     <div class="brand"><img src="/static/icon.svg" alt=""><span>FamilyCloud</span></div>
     <nav id="nav" hidden>
-      <button data-tab="upload" class="tab active">Загрузить</button>
-      <button data-tab="files" class="tab">Мои файлы</button>
+      <button data-tab="album" class="tab active">Альбом</button>
+      <button data-tab="upload" class="tab">Загрузить</button>
+      <button data-tab="stats" class="tab">Статистика</button>
+      <button data-tab="folders" class="tab">Папки</button>
       <button data-tab="links" class="tab">Ссылки</button>
       <button id="logout" class="ghost">Выйти</button>
     </nav>
@@ -25,7 +27,7 @@
     <section id="view-login" class="card narrow" hidden>
       <h1>Вход</h1>
       <form id="login-form">
-        <label>Логин <input name="username" autocomplete="username" required></label>
+        <label>Логин <input name="username" autocomplete="username" autocapitalize="off" required></label>
         <label>Пароль <input name="password" type="password" autocomplete="current-password" required></label>
         <button type="submit" class="primary">Войти</button>
         <p class="error" id="login-error"></p>
@@ -40,26 +42,70 @@
       </div>
     </section>
 
+    <!-- Альбом -->
+    <section id="view-album" hidden>
+      <div class="toolbar">
+        <select id="album-source" aria-label="Источник"><option value="all">Все фото и видео</option></select>
+        <div class="seg" id="album-kind">
+          <button data-kind="all" class="on">Все</button><button data-kind="photo">Фото</button><button data-kind="video">Видео</button>
+        </div>
+        <span class="muted small" id="album-count"></span>
+        <button id="album-refresh" class="ghost">Обновить</button>
+      </div>
+      <button id="album-new" class="new-banner" hidden></button>
+      <div id="album"></div>
+      <div id="album-sentinel" class="sentinel"></div>
+      <p class="muted center" id="album-empty" hidden>Здесь пока пусто. Загрузите фото во вкладке «Загрузить» или подключите папку с компьютера во вкладке «Папки».</p>
+    </section>
+
     <!-- Загрузка -->
     <section id="view-upload" hidden>
-      <label class="drop" id="drop">
+      <div class="drop" id="drop">
         <input type="file" id="picker" multiple hidden>
+        <input type="file" id="folder-picker" webkitdirectory directory multiple hidden>
         <div class="drop-icon">⬆</div>
-        <div class="drop-title">Перетащите фото и видео сюда</div>
-        <div class="muted">или нажмите, чтобы выбрать файлы</div>
-      </label>
-      <p class="muted small" id="upload-hint">Не закрывайте страницу, пока идёт загрузка. При обрыве связи загрузка продолжится сама.</p>
+        <div class="drop-title">Перетащите фото, видео или целые папки сюда</div>
+        <div class="row center-row">
+          <button class="primary" id="pick-files" type="button">Выбрать файлы</button>
+          <button class="ghost" id="pick-folder" type="button">Выбрать папку</button>
+        </div>
+        <div class="muted small" id="folder-hint">Папка загрузится как альбом с тем же названием и подпапками.</div>
+      </div>
+      <p class="muted small">Не закрывайте страницу, пока идёт загрузка. При обрыве связи загрузка продолжится сама.</p>
+      <div class="row between" id="queue-summary" hidden><span class="muted small" id="queue-text"></span></div>
       <ul class="queue" id="queue"></ul>
     </section>
 
-    <!-- Мои файлы -->
-    <section id="view-files" hidden>
-      <div class="row between">
-        <p class="muted" id="files-summary"></p>
-        <button id="refresh-files" class="ghost">Обновить</button>
+    <!-- Статистика -->
+    <section id="view-stats" hidden>
+      <div class="cards" id="stats-cards"></div>
+      <h2>Диски</h2>
+      <div id="stats-disks" class="disks"></div>
+      <h2>Фото и видео по годам</h2>
+      <div id="stats-years" class="years"></div>
+      <h2>Источники</h2>
+      <table class="table" id="stats-sources"></table>
+      <p class="muted small" id="stats-note"></p>
+    </section>
+
+    <!-- Подключённые папки -->
+    <section id="view-folders" hidden>
+      <div class="card">
+        <h2>Папки с компьютера</h2>
+        <p class="muted small">Подключите папки, где уже лежат семейные фото и видео, например <b>D:\Фото</b>. Файлы <b>не копируются и не изменяются</b>: облако только показывает их в альбоме всей семье. Новые файлы в этих папках появляются в альбоме сами, проверка идёт каждые 15 минут.</p>
+        <div id="folder-add" hidden>
+          <div class="crumbs" id="fs-path"></div>
+          <ul class="fs" id="fs-list"></ul>
+          <div class="row wrap">
+            <input id="lib-name" placeholder="Название в альбоме (необязательно)" maxlength="60">
+            <button class="primary" id="lib-add" disabled>Подключить эту папку</button>
+          </div>
+          <p class="error" id="lib-error"></p>
+        </div>
+        <p class="note" id="folder-remote" hidden>Подключать папки можно только на самом компьютере, где работает облако: откройте там <b>http://127.0.0.1:8080</b> и войдите как администратор.</p>
       </div>
-      <div class="grid" id="grid"></div>
-      <button id="more-files" class="ghost wide" hidden>Показать ещё</button>
+      <h2>Подключено</h2>
+      <ul class="links" id="libs"></ul>
     </section>
 
     <!-- Ссылки -->
@@ -85,9 +131,11 @@
   </main>
 
   <div class="viewer" id="viewer" hidden>
+    <button class="nav-btn prev" id="viewer-prev" aria-label="Предыдущее">‹</button>
     <div class="viewer-body" id="viewer-body"></div>
+    <button class="nav-btn next" id="viewer-next" aria-label="Следующее">›</button>
     <div class="viewer-bar">
-      <span id="viewer-name"></span>
+      <div class="viewer-info"><b id="viewer-name"></b><span id="viewer-meta" class="muted"></span></div>
       <a id="viewer-dl" class="primary btn">Скачать</a>
       <button id="viewer-close" class="ghost">Закрыть</button>
     </div>

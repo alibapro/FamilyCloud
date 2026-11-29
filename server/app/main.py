@@ -13,9 +13,11 @@ import mimetypes
 import os
 import re
 import secrets
+import shutil
 import threading
 import time
 from collections import defaultdict
+from datetime import datetime
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from logging.handlers import RotatingFileHandler
@@ -26,7 +28,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 
-from . import config, db, maint, security
+from . import config, db, library, maint, media, security
 from .storage import HEX64, Storage, safe_name, sha256_file
 
 CFG = config.load()
@@ -56,10 +58,7 @@ def _load_secret() -> bytes:
 SECRET = _load_secret()
 
 # Ссылки-приглашения принимают только фото и видео
-MEDIA_EXT = {
-    "jpg", "jpeg", "png", "gif", "webp", "heic", "heif", "bmp", "tif", "tiff", "dng", "raw", "cr2", "nef", "arw",
-    "mp4", "mov", "m4v", "avi", "mkv", "webm", "3gp", "mts", "m2ts", "wmv",
-}
+MEDIA_EXT = media.MEDIA_EXT
 # Эти типы можно показывать прямо в браузере; всё остальное — только скачивание
 SAFE_INLINE = {
     "image/jpeg", "image/png", "image/gif", "image/webp", "image/bmp",
@@ -88,6 +87,7 @@ def _maintenance_loop():
             maint.retry_mirrors(CFG, STORE)
             maint.backup_db(CFG)
             maint.cleanup_stale_uploads(CFG, STORE)
+            library.scan_all(CFG)  # подключённые папки: подхватить новые фото
         except Exception:
             log.exception("Ошибка обслуживания")
         _stop.wait(900)
@@ -161,6 +161,7 @@ class Principal:
     ip: str
     device_id: int | None = None
     link: dict | None = field(default=None)
+    is_admin: bool = False
 
 
 def _label_folder(label: str) -> str:
@@ -179,13 +180,14 @@ def auth(request: Request, authorization: str = Header(default="")) -> Principal
     ip = client_ip(request)
     with db.conn(CFG) as c:
         row = c.execute(
-            "SELECT d.id AS did, d.expires_at, u.id AS uid, u.username, u.folder "
+            "SELECT d.id AS did, d.expires_at, u.id AS uid, u.username, u.folder, u.is_admin "
             "FROM devices d JOIN users u ON u.id = d.user_id WHERE d.token_hash=? AND d.revoked=0",
             (th,),
         ).fetchone()
         if row and row["expires_at"] >= now:
             c.execute("UPDATE devices SET last_seen=?, last_ip=? WHERE id=?", (now, ip, row["did"]))
-            return Principal("device", row["uid"], row["username"], row["folder"], ip, device_id=row["did"])
+            return Principal("device", row["uid"], row["username"], row["folder"], ip, device_id=row["did"],
+                             is_admin=bool(row["is_admin"]))
         lk = c.execute(
             "SELECT l.*, u.username, u.folder FROM links l JOIN users u ON u.id=l.owner_id "
             "WHERE l.token_hash=? AND l.revoked=0",
@@ -333,6 +335,16 @@ class InitIn(BaseModel):
     size: int = Field(ge=0)
     sha256: str | None = Field(default=None, max_length=64)  # браузер может не передавать
     taken_at: int | None = None  # мс с 1970
+    album: str | None = Field(default=None, max_length=400)  # загрузка папки из браузера: путь папки
+
+
+def _album_path(album: str | None) -> str | None:
+    """«Отпуск 2024/День 1» -> безопасный относительный путь (до 5 уровней)."""
+    if not album:
+        return None
+    parts = [safe_name(x) for x in re.split(r"[\\/]+", album) if x.strip(" .")]
+    parts = [x for x in parts if x not in (".", "..", "file")][:5]
+    return "/".join(parts) or None
 
 
 def _get_upload(c, p: Principal, upload_id: str):
@@ -385,9 +397,10 @@ def init_upload(body: InitIn, p: Principal = Depends(auth)):
             log.error("Мало места на дисках")
             raise HTTPException(507, "На сервере заканчивается место")
         uid = secrets.token_hex(16)
+        album = _album_path(body.album) if p.kind == "device" else None
         c.execute(
-            "INSERT INTO uploads(id, user_id, filename, size, sha256, taken_at, created_at, link_id) VALUES(?,?,?,?,?,?,?,?)",
-            (uid, p.user_id, body.filename, body.size, sha, body.taken_at, int(time.time()), link_id),
+            "INSERT INTO uploads(id, user_id, filename, size, sha256, taken_at, created_at, link_id, album) VALUES(?,?,?,?,?,?,?,?,?)",
+            (uid, p.user_id, body.filename, body.size, sha, body.taken_at, int(time.time()), link_id, album),
         )
     STORE.part_path(uid).touch()
     return {"status": "pending", "upload_id": uid, "offset": 0}
@@ -464,7 +477,12 @@ def _finalize(up, p: Principal) -> dict:
             c.execute("DELETE FROM uploads WHERE id=?", (upload_id,))
             return {"status": "exists", "file_id": f["id"], "mirrored": True, "sha256": actual}
 
-    rel = STORE.place(part, p.folder, up["filename"], up["taken_at"], actual)
+    # дата съёмки из EXIF точнее даты изменения файла, которую присылает браузер
+    taken_at = media.exif_taken_ms(part, up["filename"]) or up["taken_at"]
+    if up["album"]:
+        rel = STORE.place(part, f"{p.folder}/Альбомы/{up['album']}", up["filename"], taken_at, actual, dated=False)
+    else:
+        rel = STORE.place(part, p.folder, up["filename"], taken_at, actual)
     mirrored = False
     try:
         mirrored = STORE.mirror_copy(rel, actual)
@@ -476,7 +494,7 @@ def _finalize(up, p: Principal) -> dict:
         cur = c.execute(
             "INSERT INTO files(user_id, sha256, size, rel_path, original_name, taken_at, created_at, mirrored, last_verified, link_id) "
             "VALUES(?,?,?,?,?,?,?,?,?,?)",
-            (p.user_id, actual, up["size"], rel, safe_name(up["filename"]), up["taken_at"], int(time.time()),
+            (p.user_id, actual, up["size"], rel, safe_name(up["filename"]), taken_at, int(time.time()),
              int(mirrored), int(time.time()), up["link_id"]),
         )
         c.execute("DELETE FROM uploads WHERE id=?", (upload_id,))
@@ -487,7 +505,8 @@ def _finalize(up, p: Principal) -> dict:
         file_id = cur.lastrowid
     if p.kind == "link":
         log.info("Гость по ссылке «%s» (%s) загрузил %s", p.link["label"], p.ip, rel)
-    return {"status": "stored", "file_id": file_id, "mirrored": mirrored or STORE.mirror is None, "sha256": actual}
+    return {"status": "stored", "file_id": file_id, "mirrored": mirrored or STORE.mirror is None, "sha256": actual,
+            "copies": 2 if mirrored else 1}
 
 
 def _finalize_bg(up, p: Principal):
@@ -643,6 +662,310 @@ def download(file_id: int, p: Principal = Depends(auth_user)):
     if not r:
         raise HTTPException(404, "Файл не найден")
     return _send_file(r, True)
+
+
+# --- семейный альбом: лента, миниатюры, просмотр --------------------------------
+# Элементы альбома: "f" — файл, загруженный в облако (виден владельцу),
+#                   "l" — файл из подключённой папки компьютера (виден всей семье).
+THUMB_DIR = CFG.meta_dir / "cache"
+VARIANTS = {"raw", "dl", "thumb", "preview"}
+
+
+def _msign(src: str, item_id: int, user_id: int, exp: int, variant: str) -> str:
+    msg = f"{src}:{item_id}:{user_id}:{exp}:{variant}".encode()
+    return hmac.new(SECRET, msg, hashlib.sha256).hexdigest()[:40]
+
+
+def _murl(src: str, item_id: int, user_id: int, variant: str) -> str:
+    exp = (int(time.time()) // 3600 + 3) * 3600  # округление: одинаковые ссылки ~2 ч -> кешируются браузером
+    return f"/api/m/{src}/{item_id}/{variant}?u={user_id}&e={exp}&s={_msign(src, item_id, user_id, exp, variant)}"
+
+
+def _item_json(r, user_id: int) -> dict:
+    src, iid, name = r["src"], r["id"], r["name"]
+    ext = media.ext_of(name)
+    kind = media.kind_of(name)
+    mime = mimetypes.guess_type(name)[0] or ""
+    inline = mime in SAFE_INLINE
+    can_thumb = (kind == "photo" and ext in media.THUMBABLE) or (kind == "video" and bool(media.FFMPEG))
+    album_name = r["album"]
+    if album_name == "Альбомы" and r["rel_path"] and "/Альбомы/" in r["rel_path"]:
+        album_name = r["rel_path"].split("/Альбомы/", 1)[1].split("/")[0]  # имя загруженной папки
+    view = "raw" if inline else ("preview" if kind == "photo" and ext in media.THUMBABLE else None)
+    return {
+        "key": f"{src}{iid}", "src": src, "id": iid, "name": name, "size": r["size"], "t": r["t"], "kind": kind,
+        "album": album_name,
+        "thumb": _murl(src, iid, user_id, "thumb") if can_thumb else None,
+        "view": _murl(src, iid, user_id, view) if view else None,
+        "download": _murl(src, iid, user_id, "dl"),
+    }
+
+
+_ALBUM_SQL = {
+    "f": ("SELECT 'f' AS src, f.id, f.original_name AS name, f.size, COALESCE(f.taken_at, f.created_at*1000) AS t, "
+          "COALESCE('Ссылка: ' || l.label, CASE WHEN f.rel_path LIKE ? THEN 'Альбомы' ELSE 'Мои загрузки' END) AS album"
+          ", f.rel_path FROM files f LEFT JOIN links l ON l.id=f.link_id WHERE f.user_id=?"),
+    "l": ("SELECT 'l' AS src, lf.id, lf.name, lf.size, lf.taken_at AS t, lb.name AS album, NULL AS rel_path "
+          "FROM lib_files lf JOIN libraries lb ON lb.id=lf.lib_id WHERE 1=1"),
+}
+
+
+@app.get("/api/album")
+def album(source: str = "all", kind: str = "all", offset: int = 0, limit: int = 120, p: Principal = Depends(auth_user)):
+    """Лента альбома, новые сверху. source: all | mine | lib:<id> | link:<id>; kind: all | photo | video."""
+    limit = max(1, min(limit, 500))
+    parts, args = [], []
+    like = f"{p.folder}/Альбомы/%"
+    if source in ("all", "mine") or source.startswith("link:"):
+        q, a = _ALBUM_SQL["f"], [like, p.user_id]
+        if source == "mine":
+            q += " AND f.link_id IS NULL"
+        elif source.startswith("link:"):
+            q += " AND f.link_id=?"
+            a.append(int(source[5:]) if source[5:].isdigit() else -1)
+        if kind in ("photo", "video"):
+            exts = sorted(media.PHOTO_EXT if kind == "photo" else media.VIDEO_EXT)
+            q += " AND (" + " OR ".join("lower(f.original_name) LIKE ?" for _ in exts) + ")"
+            a += [f"%.{x}" for x in exts]
+        parts.append(q)
+        args += a
+    if source == "all" or source.startswith("lib:"):
+        q, a = _ALBUM_SQL["l"], []
+        if source.startswith("lib:"):
+            q += " AND lf.lib_id=?"
+            a.append(int(source[4:]) if source[4:].isdigit() else -1)
+        if kind in ("photo", "video"):
+            q += " AND lf.kind=?"
+            a.append(kind)
+        parts.append(q)
+        args += a
+    if not parts:
+        return {"items": [], "total": 0}
+    sql = " UNION ALL ".join(parts)
+    with db.conn(CFG) as c:
+        total = c.execute(f"SELECT COUNT(*) n FROM ({sql})", args).fetchone()["n"]
+        rows = c.execute(f"SELECT * FROM ({sql}) ORDER BY t DESC, src, id DESC LIMIT ? OFFSET ?",
+                         args + [limit, max(0, offset)]).fetchall()
+    return {"items": [_item_json(r, p.user_id) for r in rows], "total": total}
+
+
+def _resolve_item(src: str, item_id: int, user_id: int) -> tuple[Path, str, int]:
+    """Путь к файлу на диске, его имя и размер. Проверяет права и границы папок."""
+    with db.conn(CFG) as c:
+        if src == "f":
+            r = c.execute("SELECT * FROM files WHERE id=? AND user_id=?", (item_id, user_id)).fetchone()
+            if not r:
+                raise HTTPException(404, "Файл не найден")
+            for root in (STORE.primary, STORE.mirror):
+                if STORE.copy_ok(root, r["rel_path"], r["size"]):
+                    return STORE.resolve(root, r["rel_path"]), r["original_name"], r["size"]
+            raise HTTPException(503, "Файл временно недоступен (диск отключён?)")
+        if src == "l":
+            if not c.execute("SELECT 1 FROM users WHERE id=?", (user_id,)).fetchone():
+                raise HTTPException(404, "Файл не найден")
+            r = c.execute("SELECT lf.*, lb.path FROM lib_files lf JOIN libraries lb ON lb.id=lf.lib_id WHERE lf.id=?",
+                          (item_id,)).fetchone()
+            if not r:
+                raise HTTPException(404, "Файл не найден")
+            root = Path(r["path"]).resolve()
+            fp = (root / r["rel_path"]).resolve()
+            if root not in fp.parents or not fp.is_file() or media.ext_of(fp.name) not in MEDIA_EXT:
+                raise HTTPException(404, "Файл не найден")
+            return fp, r["name"], fp.stat().st_size
+    raise HTTPException(404, "Файл не найден")
+
+
+@app.get("/api/m/{src}/{item_id}/{variant}")
+def media_get(src: str, item_id: int, variant: str, u: int, e: int, s: str):
+    if src not in ("f", "l") or variant not in VARIANTS:
+        raise HTTPException(404)
+    if e < time.time() or not hmac.compare_digest(_msign(src, item_id, u, e, variant), s):
+        raise HTTPException(403, "Ссылка устарела — обновите страницу")
+    path, name, _ = _resolve_item(src, item_id, u)
+    if variant in ("thumb", "preview"):
+        out = media.cached(THUMB_DIR, f"{src}{item_id}", path, variant)
+        if not out:
+            raise HTTPException(404, "Миниатюра недоступна")
+        resp = FileResponse(out, media_type="image/jpeg")
+    else:
+        mime = mimetypes.guess_type(name)[0] or "application/octet-stream"
+        inline = variant == "raw" and mime in SAFE_INLINE
+        resp = FileResponse(path, media_type=mime if inline else "application/octet-stream", filename=name,
+                            content_disposition_type="inline" if inline else "attachment")
+    resp.headers["Content-Security-Policy"] = "default-src 'none'; media-src 'self'; img-src 'self'; sandbox"
+    resp.headers["Cache-Control"] = "private, max-age=3600"
+    return resp
+
+
+# --- статистика -----------------------------------------------------------------
+def _disk(path: Path, label: str) -> dict | None:
+    try:
+        u = shutil.disk_usage(path)
+    except OSError:
+        return None
+    return {"label": label, "path": str(path), "total": u.total, "used": u.used, "free": u.free}
+
+
+@app.get("/api/stats")
+def stats(p: Principal = Depends(auth_user)):
+    with db.conn(CFG) as c:
+        my = c.execute("SELECT COUNT(*) n, COALESCE(SUM(size),0) s FROM files WHERE user_id=?", (p.user_id,)).fetchone()
+        my_rows = c.execute("SELECT original_name, size, COALESCE(taken_at, created_at*1000) t FROM files WHERE user_id=?",
+                            (p.user_id,)).fetchall()
+        libs = [dict(r) for r in c.execute("SELECT id, path, name, last_scan, files, bytes FROM libraries ORDER BY name")]
+        lib_kinds = {(r["lib_id"], r["kind"]): (r["n"], r["s"]) for r in c.execute(
+            "SELECT lib_id, kind, COUNT(*) n, COALESCE(SUM(size),0) s FROM lib_files GROUP BY lib_id, kind")}
+        lib_years = c.execute("SELECT strftime('%Y', taken_at/1000, 'unixepoch', 'localtime') y, COUNT(*) n "
+                              "FROM lib_files GROUP BY y").fetchall()
+        links = [dict(r) for r in c.execute(
+            "SELECT label, used_files AS files, used_bytes AS bytes FROM links WHERE owner_id=? AND used_files>0 ORDER BY used_bytes DESC",
+            (p.user_id,))]
+        users = c.execute("SELECT COUNT(*) n FROM users").fetchone()["n"]
+    kinds = {"photo": [0, 0], "video": [0, 0], "file": [0, 0]}
+    years: dict[str, int] = {}
+    for r in my_rows:
+        k = media.kind_of(r["original_name"])
+        kinds[k][0] += 1
+        kinds[k][1] += r["size"]
+        try:
+            y = str(datetime.fromtimestamp(r["t"] / 1000).year)
+            years[y] = years.get(y, 0) + 1
+        except (OverflowError, OSError, ValueError, TypeError):
+            pass
+    for (lid, k), (n, sz) in lib_kinds.items():
+        kinds.setdefault(k, [0, 0])
+        kinds[k][0] += n
+        kinds[k][1] += sz
+    for r in lib_years:
+        if r["y"]:
+            years[r["y"]] = years.get(r["y"], 0) + r["n"]
+    for lb in libs:
+        lb["photos"] = lib_kinds.get((lb["id"], "photo"), (0, 0))[0]
+        lb["videos"] = lib_kinds.get((lb["id"], "video"), (0, 0))[0]
+        lb["scanning"] = lb["id"] in library.SCANNING
+        lb["available"] = Path(lb["path"]).is_dir()
+    disks, seen = [], set()
+    for path, label in [(CFG.primary, "Хранилище облака"), (CFG.mirror, "Копия")] + [(Path(lb["path"]), "Папка «" + lb["name"] + "»") for lb in libs]:
+        if not path:
+            continue
+        drive = Path(path).anchor or str(path)
+        if drive in seen:
+            continue
+        seen.add(drive)
+        d = _disk(path, f"Диск {drive.rstrip(chr(92)).rstrip('/')}" + (f" · {label}" if label else ""))
+        if d:
+            disks.append(d)
+    return {
+        "disks": disks,
+        "mine": {"files": my["n"], "bytes": my["s"]},
+        "kinds": {k: {"files": v[0], "bytes": v[1]} for k, v in kinds.items()},
+        "years": dict(sorted(years.items())),
+        "libraries": libs,
+        "links": links,
+        "users": users,
+        "mirror": STORE.mirror is not None,
+        "thumbs": {"photos": media.PIL_OK, "heic": media.HEIC, "video": bool(media.FFMPEG)},
+    }
+
+
+# --- подключённые папки (только администратор и только с этого компьютера) -----------
+def _require_local_admin(request: Request, p: Principal):
+    if not p.is_admin:
+        raise HTTPException(403, "Только для администратора")
+    if is_internet(request) or not (request.client and request.client.host in ("127.0.0.1", "::1")):
+        raise HTTPException(403, "Подключать папки можно только на самом компьютере (http://127.0.0.1:8080)")
+
+
+class LibIn(BaseModel):
+    path: str = Field(min_length=2, max_length=500)
+    name: str | None = Field(default=None, max_length=60)
+
+
+@app.get("/api/libraries")
+def list_libraries(request: Request, p: Principal = Depends(auth_user)):
+    local = (request.client and request.client.host in ("127.0.0.1", "::1")) and not is_internet(request)
+    with db.conn(CFG) as c:
+        rows = [dict(r) for r in c.execute("SELECT * FROM libraries ORDER BY name")]
+    for r in rows:
+        r["scanning"] = r["id"] in library.SCANNING
+        r["available"] = Path(r["path"]).is_dir()
+        if not (p.is_admin and local):
+            r.pop("path")  # пути на компьютере не показываем снаружи
+    return {"libraries": rows, "can_manage": bool(p.is_admin and local)}
+
+
+@app.post("/api/libraries")
+def add_library(body: LibIn, request: Request, p: Principal = Depends(auth_user)):
+    _require_local_admin(request, p)
+    path = Path(body.path.strip().strip('"')).expanduser()
+    why = library.is_forbidden(path, CFG)
+    if why:
+        raise HTTPException(400, why)
+    path = path.resolve()
+    name = (body.name or path.name).strip()[:60] or path.name
+    with db.conn(CFG) as c:
+        if c.execute("SELECT 1 FROM libraries WHERE path=?", (str(path),)).fetchone():
+            raise HTTPException(409, "Эта папка уже подключена")
+        for r in c.execute("SELECT path FROM libraries"):
+            other = Path(r["path"])
+            if other in path.parents or path in other.parents:
+                raise HTTPException(409, f"Пересекается с уже подключённой папкой {other}")
+        cur = c.execute("INSERT INTO libraries(path, name, created_at) VALUES(?,?,?)", (str(path), name, int(time.time())))
+        db.audit(c, p.user_id, "library_added", p.ip, str(path))
+        lib_id = cur.lastrowid
+    library.scan_async(CFG, lib_id)
+    return {"id": lib_id, "name": name}
+
+
+@app.post("/api/libraries/{lib_id}/scan")
+def rescan_library(lib_id: int, request: Request, p: Principal = Depends(auth_user)):
+    _require_local_admin(request, p)
+    library.scan_async(CFG, lib_id)
+    return {"ok": True}
+
+
+@app.delete("/api/libraries/{lib_id}")
+def remove_library(lib_id: int, request: Request, p: Principal = Depends(auth_user)):
+    """Убирает папку из облака. Сами файлы на диске НЕ удаляются."""
+    _require_local_admin(request, p)
+    with db.conn(CFG) as c:
+        c.execute("DELETE FROM lib_files WHERE lib_id=?", (lib_id,))
+        n = c.execute("DELETE FROM libraries WHERE id=?", (lib_id,)).rowcount
+        db.audit(c, p.user_id, "library_removed", p.ip, str(lib_id))
+    if not n:
+        raise HTTPException(404, "Папка не найдена")
+    return {"ok": True}
+
+
+_HIDDEN_DIRS = {"windows", "program files", "program files (x86)", "programdata", "$recycle.bin",
+                "system volume information", "appdata", "recovery", "perflogs", "$windows.~ws", "$winreagent"}
+
+
+@app.get("/api/fs")
+def browse_fs(request: Request, path: str = "", p: Principal = Depends(auth_user)):
+    """Выбор папки для подключения: диски и вложенные папки (только на самом компьютере)."""
+    _require_local_admin(request, p)
+    if not path:
+        if os.name == "nt":
+            drives = [f"{d}:\\" for d in "CDEFGHIJKLMNOPQRSTUVWXYZ" if os.path.exists(f"{d}:\\")]
+        else:
+            drives = ["/"]
+        return {"path": "", "parent": None, "dirs": [{"name": d, "path": d} for d in drives]}
+    base = Path(path)
+    if not base.is_dir():
+        raise HTTPException(404, "Папка не найдена")
+    dirs = []
+    try:
+        for e in sorted(os.scandir(base), key=lambda x: x.name.lower()):
+            try:
+                if e.is_dir() and not e.name.startswith((".", "$")) and e.name.lower() not in _HIDDEN_DIRS:
+                    dirs.append({"name": e.name, "path": str(Path(e.path))})
+            except OSError:
+                pass
+    except OSError:
+        raise HTTPException(403, "Нет доступа к папке")
+    parent = None if len(base.resolve().parts) <= 1 else str(base.resolve().parent)
+    return {"path": str(base.resolve()), "parent": parent if parent else "", "dirs": dirs[:500]}
 
 
 # --- веб-интерфейс -----------------------------------------------------------

@@ -68,6 +68,28 @@ CREATE TABLE IF NOT EXISTS links(
     used_files INTEGER NOT NULL DEFAULT 0,
     revoked INTEGER NOT NULL DEFAULT 0
 );
+-- подключённые папки компьютера (файлы не копируются, только индексируются)
+CREATE TABLE IF NOT EXISTS libraries(
+    id INTEGER PRIMARY KEY,
+    path TEXT UNIQUE NOT NULL,
+    name TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    last_scan INTEGER,
+    files INTEGER NOT NULL DEFAULT 0,
+    bytes INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS lib_files(
+    id INTEGER PRIMARY KEY,
+    lib_id INTEGER NOT NULL REFERENCES libraries(id) ON DELETE CASCADE,
+    rel_path TEXT NOT NULL,
+    name TEXT NOT NULL,
+    size INTEGER NOT NULL,
+    mtime INTEGER NOT NULL,
+    taken_at INTEGER,
+    kind TEXT NOT NULL,
+    UNIQUE(lib_id, rel_path)
+);
+CREATE INDEX IF NOT EXISTS idx_lib_files_taken ON lib_files(taken_at);
 CREATE INDEX IF NOT EXISTS idx_files_user ON files(user_id);
 CREATE INDEX IF NOT EXISTS idx_files_unmirrored ON files(mirrored);
 """
@@ -104,6 +126,7 @@ def init(cfg) -> None:
         # миграции для баз, созданных прошлой версией
         _add_column(c, "uploads", "link_id", "link_id INTEGER")
         _add_column(c, "files", "link_id", "link_id INTEGER")
+        _add_column(c, "uploads", "album", "album TEXT")
 
 
 def audit(c: sqlite3.Connection, user_id, event: str, ip: str | None = None, detail: str | None = None) -> None:

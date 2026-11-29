@@ -70,3 +70,55 @@ button, .btn { cursor: pointer; border: 1px solid transparent; border-radius: 10
   .grid { grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); }
   .top { padding: 10px 12px; }
 }
+
+/* ---- альбом ---- */
+select { font: inherit; padding: 9px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--text); max-width: 100%; }
+.toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 14px; }
+.toolbar #album-count { margin-left: auto; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--card); }
+.seg button { border-radius: 0; padding: 8px 14px; } .seg button.on { background: var(--accent); color: #fff; }
+.new-banner { display: block; margin: 0 auto 12px; background: var(--accent); color: #fff; border-radius: 20px; padding: 8px 18px; position: sticky; top: 70px; z-index: 4; box-shadow: 0 4px 14px rgba(0,0,0,.25); }
+.month { font-size: 16px; margin: 22px 0 10px; position: sticky; top: 58px; background: var(--bg); padding: 6px 0; z-index: 3; }
+#album .grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 4px; }
+#album .tile { border-radius: 6px; border: 0; background: var(--line); }
+#album .tile img { object-fit: cover; height: 100%; }
+.sentinel { height: 1px; } .center { text-align: center; } .center-row { justify-content: center; margin: 10px 0 4px; } .wrap { flex-wrap: wrap; }
+.drop { cursor: default; }
+
+/* ---- просмотр ---- */
+.nav-btn { position: absolute; top: 45%; z-index: 11; font-size: 42px; line-height: 1; color: #fff; background: rgba(0,0,0,.35); border-radius: 50%; width: 56px; height: 56px; padding: 0; }
+.nav-btn.prev { left: 12px; } .nav-btn.next { right: 12px; } .nav-btn:disabled { opacity: .15; }
+.viewer-info { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.viewer-info .muted { color: #aaa; }
+.viewer-body { user-select: none; }
+
+/* ---- статистика ---- */
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; }
+.stat { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; }
+.stat-big { font-size: 28px; font-weight: 700; } .stat-label { font-weight: 500; }
+.disks { display: grid; gap: 10px; } .disk { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; }
+.progress.big { height: 12px; border-radius: 6px; margin: 10px 0 6px; } .progress.warn .bar { background: var(--err); }
+.years { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; display: grid; gap: 6px; }
+.yrow { display: grid; grid-template-columns: 50px 1fr 70px; gap: 10px; align-items: center; }
+.ybar { height: 14px; background: var(--accent-2); border-radius: 4px; overflow: hidden; } .ybar div { height: 100%; background: var(--accent); border-radius: 4px; }
+.table { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+.table th, .table td { text-align: left; padding: 10px 14px; border-bottom: 1px solid var(--line); } .table th { color: var(--muted); font-weight: 500; font-size: 13px; }
+
+/* ---- папки ---- */
+.crumbs { margin: 8px 0; font-size: 14px; }
+.fs { list-style: none; padding: 0; margin: 0 0 12px; max-height: 320px; overflow: auto; border: 1px solid var(--line); border-radius: 10px; }
+.fs li { border-bottom: 1px solid var(--line); } .fs li:last-child { border: 0; } .fs li.muted { padding: 10px 14px; }
+.linkish { width: 100%; text-align: left; border-radius: 0; padding: 9px 14px; } .crumbs .linkish { width: auto; padding: 2px 4px; color: var(--accent); }
+.linkish:hover { background: var(--accent-2); }
+#folder-add .row input { flex: 1; min-width: 200px; margin: 0; }
+.note { background: var(--accent-2); border-radius: 10px; padding: 12px 14px; }
+.links li .row { flex-wrap: wrap; justify-content: flex-end; }
+
+@media (max-width: 720px) {
+  #album .grid { grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 2px; }
+  .nav-btn { width: 44px; height: 44px; font-size: 32px; }
+  .toolbar { gap: 8px; } .toolbar select { flex: 1; } #album-refresh { display: none; }
+  .toolbar #album-count { margin-left: auto; }
+  nav { width: 100%; overflow-x: auto; flex-wrap: nowrap; } nav button { white-space: nowrap; }
+  .month { top: 104px; }
+}

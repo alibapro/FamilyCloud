@@ -104,13 +104,13 @@ class Storage:
     def _exists_anywhere(self, rel: Path) -> bool:
         return (self.primary / rel).exists() or (self.mirror is not None and (self.mirror / rel).exists())
 
-    def _unique_rel(self, folder: str, name: str, taken_at_ms: int | None, sha: str) -> Path:
+    def _unique_rel(self, folder: str, name: str, taken_at_ms: int | None, sha: str, dated: bool = True) -> Path:
         ts = (taken_at_ms / 1000) if taken_at_ms else time.time()
         try:
             dt = datetime.fromtimestamp(ts)
         except (OverflowError, OSError, ValueError):
             dt = datetime.now()
-        rel_dir = Path(folder) / f"{dt.year:04d}" / f"{dt.month:02d}"
+        rel_dir = Path(folder) / f"{dt.year:04d}" / f"{dt.month:02d}" if dated else Path(folder)
         stem, dot, ext = name.rpartition(".")
         if not dot or not stem:
             stem, ext = name, ""
@@ -123,9 +123,10 @@ class Storage:
         raise IOError("Не удалось подобрать уникальное имя")
 
     # --- запись -----------------------------------------------------------
-    def place(self, part: Path, folder: str, name: str, taken_at_ms: int | None, sha: str) -> str:
-        """Перемещает проверенный .part в папку пользователя/год/месяц. Никогда не перезаписывает."""
-        rel = self._unique_rel(folder, safe_name(name), taken_at_ms, sha)
+    def place(self, part: Path, folder: str, name: str, taken_at_ms: int | None, sha: str, dated: bool = True) -> str:
+        """Перемещает проверенный .part в папку пользователя/год/месяц (или в указанную папку альбома).
+        Никогда не перезаписывает."""
+        rel = self._unique_rel(folder, safe_name(name), taken_at_ms, sha, dated)
         dest = self.primary / rel
         dest.parent.mkdir(parents=True, exist_ok=True)
         os.replace(part, dest)  # один диск -> атомарно

@@ -8,6 +8,9 @@
   python cli.py scrub                      проверить все файлы и восстановить повреждённые
   python cli.py backup-db                  копия базы на второй диск
   python cli.py audit [N]                  последние события безопасности
+  python cli.py add-folder "D:\\Фото"       подключить существующую папку с фото (файлы не копируются)
+  python cli.py folders                    подключённые папки
+  python cli.py scan                       пересканировать подключённые папки
   python cli.py serve                      запустить сервер
 """
 import argparse
@@ -52,6 +55,9 @@ def main(argv=None):
     a = sub.add_parser("scrub"); a.add_argument("--no-repair", action="store_true")
     sub.add_parser("backup-db")
     a = sub.add_parser("audit"); a.add_argument("n", nargs="?", type=int, default=50)
+    a = sub.add_parser("add-folder"); a.add_argument("path"); a.add_argument("--name")
+    sub.add_parser("folders")
+    sub.add_parser("scan")
     sub.add_parser("serve")
     args = ap.parse_args(argv)
 
@@ -124,6 +130,34 @@ def main(argv=None):
             rows = c.execute("SELECT * FROM audit ORDER BY id DESC LIMIT ?", (args.n,)).fetchall()
         for r in reversed(rows):
             print(f"{fmt_ts(r['ts'])}  {r['event']:<16} user={r['user_id']} ip={r['ip']} {r['detail']}")
+
+    elif args.cmd == "add-folder":
+        from pathlib import Path
+        from app import library
+        path = Path(args.path).expanduser()
+        why = library.is_forbidden(path, cfg)
+        if why:
+            sys.exit(why)
+        path = path.resolve()
+        with db.conn(cfg) as c:
+            if c.execute("SELECT 1 FROM libraries WHERE path=?", (str(path),)).fetchone():
+                sys.exit("Эта папка уже подключена")
+            lid = c.execute("INSERT INTO libraries(path, name, created_at) VALUES(?,?,?)",
+                            (str(path), args.name or path.name, int(time.time()))).lastrowid
+        print("Подключено, сканирую...")
+        print(library.scan(cfg, lid))
+
+    elif args.cmd == "folders":
+        with db.conn(cfg) as c:
+            for r in c.execute("SELECT * FROM libraries ORDER BY id"):
+                print(f"{r['id']:>3}  {r['name']:<25} {r['files']:>7} файлов {r['bytes']/1024**3:7.2f} ГБ  {r['path']}")
+
+    elif args.cmd == "scan":
+        from app import library
+        with db.conn(cfg) as c:
+            ids = [r["id"] for r in c.execute("SELECT id FROM libraries")]
+        for i in ids:
+            print(i, library.scan(cfg, i))
 
     elif args.cmd == "serve":
         import uvicorn
