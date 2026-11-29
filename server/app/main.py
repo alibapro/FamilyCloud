@@ -8,6 +8,7 @@
 """
 import hashlib
 import hmac
+import json
 import logging
 import mimetypes
 import os
@@ -28,7 +29,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 
-from . import config, db, library, maint, media, security
+from . import ai, config, db, library, maint, media, reels, security
 from .storage import HEX64, Storage, safe_name, sha256_file
 
 CFG = config.load()
@@ -97,6 +98,8 @@ def _maintenance_loop():
 async def lifespan(app):
     if os.environ.get("FAMILYCLOUD_NO_MAINT") != "1":
         threading.Thread(target=_maintenance_loop, daemon=True).start()
+        threading.Thread(target=_sorter_loop, daemon=True).start()
+    threading.Thread(target=_reel_worker, daemon=True).start()
     log.info("Сервер запущен. Основной диск: %s, зеркало: %s", CFG.primary, CFG.mirror or "нет")
     yield
     _stop.set()
@@ -714,50 +717,105 @@ def _item_json(r, user_id: int) -> dict:
 
 _ALBUM_SQL = {
     "f": ("SELECT 'f' AS src, f.id, f.original_name AS name, f.size, COALESCE(f.taken_at, f.created_at*1000) AS t, "
-          "COALESCE('Ссылка: ' || l.label, CASE WHEN f.rel_path LIKE ? THEN 'Альбомы' ELSE 'Мои загрузки' END) AS album"
+          "COALESCE('Ссылка: ' || l.label, CASE WHEN f.rel_path LIKE ? THEN 'Альбомы' WHEN f.rel_path LIKE '%/Ролики/%' THEN 'Ролики' ELSE 'Мои загрузки' END) AS album"
           ", f.rel_path FROM files f LEFT JOIN links l ON l.id=f.link_id WHERE f.user_id=?"),
     "l": ("SELECT 'l' AS src, lf.id, lf.name, lf.size, lf.taken_at AS t, lb.name AS album, NULL AS rel_path "
           "FROM lib_files lf JOIN libraries lb ON lb.id=lf.lib_id WHERE 1=1"),
 }
 
 
-@app.get("/api/album")
-def album(source: str = "all", kind: str = "all", offset: int = 0, limit: int = 120, p: Principal = Depends(auth_user)):
-    """Лента альбома, новые сверху. source: all | mine | lib:<id> | link:<id>; kind: all | photo | video."""
-    limit = max(1, min(limit, 500))
+def _year_range(year: int) -> tuple[int, int]:
+    a = int(datetime(year, 1, 1).timestamp() * 1000)
+    b = int(datetime(year + 1, 1, 1).timestamp() * 1000)
+    return a, b
+
+
+def _items_sql(p: Principal, source: str = "all", kind: str = "all", theme: str = "", year: int = 0):
+    """SQL выборки альбома. source: all | mine | lib:<id> | link:<id> | pl:<id>; kind: all|photo|video;
+    theme — ключ темы сортировщика; year — год съёмки."""
     parts, args = [], []
     like = f"{p.folder}/Альбомы/%"
-    if source in ("all", "mine") or source.startswith("link:"):
-        q, a = _ALBUM_SQL["f"], [like, p.user_id]
-        if source == "mine":
-            q += " AND f.link_id IS NULL"
-        elif source.startswith("link:"):
-            q += " AND f.link_id=?"
-            a.append(int(source[5:]) if source[5:].isdigit() else -1)
-        if kind in ("photo", "video"):
-            exts = sorted(media.PHOTO_EXT if kind == "photo" else media.VIDEO_EXT)
-            q += " AND (" + " OR ".join("lower(f.original_name) LIKE ?" for _ in exts) + ")"
-            a += [f"%.{x}" for x in exts]
-        parts.append(q)
-        args += a
-    if source == "all" or source.startswith("lib:"):
-        q, a = _ALBUM_SQL["l"], []
-        if source.startswith("lib:"):
-            q += " AND lf.lib_id=?"
-            a.append(int(source[4:]) if source[4:].isdigit() else -1)
-        if kind in ("photo", "video"):
-            q += " AND lf.kind=?"
-            a.append(kind)
+    want_f = source in ("all", "mine") or source.startswith(("link:", "pl:"))
+    want_l = source == "all" or source.startswith(("lib:", "pl:"))
+    pl_id = int(source[3:]) if source.startswith("pl:") and source[3:].isdigit() else None
+    if source.startswith("pl:") and pl_id is None:
+        return None, []
+    for src, alias in (("f", "f"), ("l", "lf")):
+        if (src == "f" and not want_f) or (src == "l" and not want_l):
+            continue
+        q = _ALBUM_SQL[src]
+        a = [like, p.user_id] if src == "f" else []
+        if src == "f":
+            if source == "mine":
+                q += " AND f.link_id IS NULL"
+            elif source.startswith("link:"):
+                q += " AND f.link_id=?"
+                a.append(int(source[5:]) if source[5:].isdigit() else -1)
+            if kind in ("photo", "video"):
+                exts = sorted(media.PHOTO_EXT if kind == "photo" else media.VIDEO_EXT)
+                q += " AND (" + " OR ".join("lower(f.original_name) LIKE ?" for _ in exts) + ")"
+                a += [f"%.{x}" for x in exts]
+            tcol = "COALESCE(f.taken_at, f.created_at*1000)"
+        else:
+            if source.startswith("lib:"):
+                q += " AND lf.lib_id=?"
+                a.append(int(source[4:]) if source[4:].isdigit() else -1)
+            if kind in ("photo", "video"):
+                q += " AND lf.kind=?"
+                a.append(kind)
+            tcol = "lf.taken_at"
+        if pl_id is not None:
+            q += (f" AND EXISTS(SELECT 1 FROM playlist_items pi JOIN playlists pl ON pl.id=pi.pl_id "
+                  f"WHERE pi.pl_id=? AND pl.user_id=? AND pi.src='{src}' AND pi.item_id={alias}.id)")
+            a += [pl_id, p.user_id]
+        if theme:
+            q += f" AND EXISTS(SELECT 1 FROM tags tg WHERE tg.src='{src}' AND tg.item_id={alias}.id AND tg.theme=?)"
+            a.append(theme)
+        if year:
+            y0, y1 = _year_range(year)
+            q += f" AND {tcol} >= ? AND {tcol} < ?"
+            a += [y0, y1]
         parts.append(q)
         args += a
     if not parts:
+        return None, []
+    return " UNION ALL ".join(parts), args
+
+
+def _enrich(items: list[dict], user_id: int) -> list[dict]:
+    """Добавляет темы и отметку «в моём плейлисте» одним запросом на страницу."""
+    if not items:
+        return items
+    keys = [(i["src"], i["id"]) for i in items]
+    cond = " OR ".join("(src=? AND item_id=?)" for _ in keys)
+    flat = [x for k in keys for x in k]
+    with db.conn(CFG) as c:
+        tags: dict = {}
+        for r in c.execute(f"SELECT src, item_id, theme FROM tags WHERE {cond} ORDER BY score DESC", flat):
+            tags.setdefault((r["src"], r["item_id"]), []).append(r["theme"])
+        fav = {(r["src"], r["item_id"]) for r in c.execute(
+            f"SELECT pi.src, pi.item_id FROM playlist_items pi JOIN playlists pl ON pl.id=pi.pl_id "
+            f"WHERE pl.user_id=? AND pl.is_fav=1 AND ({cond.replace('src', 'pi.src').replace('item_id', 'pi.item_id')})",
+            [user_id] + flat)}
+    for i in items:
+        i["themes"] = tags.get((i["src"], i["id"]), [])
+        i["fav"] = (i["src"], i["id"]) in fav
+    return items
+
+
+@app.get("/api/album")
+def album(source: str = "all", kind: str = "all", theme: str = "", year: int = 0, offset: int = 0, limit: int = 120,
+          p: Principal = Depends(auth_user)):
+    """Лента альбома, новые сверху."""
+    limit = max(1, min(limit, 500))
+    sql, args = _items_sql(p, source, kind, theme, year)
+    if not sql:
         return {"items": [], "total": 0}
-    sql = " UNION ALL ".join(parts)
     with db.conn(CFG) as c:
         total = c.execute(f"SELECT COUNT(*) n FROM ({sql})", args).fetchone()["n"]
         rows = c.execute(f"SELECT * FROM ({sql}) ORDER BY t DESC, src, id DESC LIMIT ? OFFSET ?",
                          args + [limit, max(0, offset)]).fetchall()
-    return {"items": [_item_json(r, p.user_id) for r in rows], "total": total}
+    return {"items": _enrich([_item_json(r, p.user_id) for r in rows], p.user_id), "total": total}
 
 
 def _resolve_item(src: str, item_id: int, user_id: int) -> tuple[Path, str, int]:
@@ -977,6 +1035,393 @@ def browse_fs(request: Request, path: str = "", p: Principal = Depends(auth_user
         raise HTTPException(403, "Нет доступа к папке")
     parent = None if len(base.resolve().parts) <= 1 else str(base.resolve().parent)
     return {"path": str(base.resolve()), "parent": parent if parent else "", "dirs": dirs[:500]}
+
+
+# --- плейлисты ---------------------------------------------------------------------
+FAV_NAME = "Мой плейлист"
+
+
+def _fav_id(c, user_id: int) -> int:
+    r = c.execute("SELECT id FROM playlists WHERE user_id=? AND is_fav=1", (user_id,)).fetchone()
+    if r:
+        return r["id"]
+    return c.execute("INSERT INTO playlists(user_id, name, is_fav, created_at) VALUES(?,?,1,?)",
+                     (user_id, FAV_NAME, int(time.time()))).lastrowid
+
+
+def _own_playlist(c, pl_id: int, user_id: int):
+    r = c.execute("SELECT * FROM playlists WHERE id=? AND user_id=?", (pl_id, user_id)).fetchone()
+    if not r:
+        raise HTTPException(404, "Плейлист не найден")
+    return r
+
+
+def _check_items(c, items, user_id: int) -> list[tuple[str, int]]:
+    """Оставляет только существующие элементы, доступные пользователю."""
+    ok = []
+    for it in items[:2000]:
+        if it.src == "f" and c.execute("SELECT 1 FROM files WHERE id=? AND user_id=?", (it.id, user_id)).fetchone():
+            ok.append(("f", it.id))
+        elif it.src == "l" and c.execute("SELECT 1 FROM lib_files WHERE id=?", (it.id,)).fetchone():
+            ok.append(("l", it.id))
+    return ok
+
+
+class ItemRef(BaseModel):
+    src: str = Field(pattern="^[fl]$")
+    id: int
+
+
+class PlaylistIn(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    items: list[ItemRef] = Field(default_factory=list, max_length=2000)
+
+
+class PlItemsIn(BaseModel):
+    items: list[ItemRef] = Field(max_length=2000)
+    remove: bool = False
+
+
+@app.get("/api/playlists")
+def list_playlists(p: Principal = Depends(auth_user)):
+    with db.conn(CFG) as c:
+        _fav_id(c, p.user_id)
+        rows = c.execute(
+            "SELECT pl.*, (SELECT COUNT(*) FROM playlist_items pi WHERE pi.pl_id=pl.id) AS n "
+            "FROM playlists pl WHERE pl.user_id=? ORDER BY pl.is_fav DESC, pl.created_at DESC", (p.user_id,)).fetchall()
+        out = []
+        for r in rows:
+            d = dict(r)
+            cover = c.execute("SELECT src, item_id FROM playlist_items WHERE pl_id=? ORDER BY added_at DESC LIMIT 1",
+                              (r["id"],)).fetchone()
+            d["cover"] = _murl(cover["src"], cover["item_id"], p.user_id, "thumb2") if cover else None
+            out.append(d)
+    return {"playlists": out}
+
+
+@app.post("/api/playlists")
+def create_playlist(body: PlaylistIn, p: Principal = Depends(auth_user)):
+    with db.conn(CFG) as c:
+        pl = c.execute("INSERT INTO playlists(user_id, name, created_at) VALUES(?,?,?)",
+                       (p.user_id, body.name.strip(), int(time.time()))).lastrowid
+        now = int(time.time())
+        for src, iid in _check_items(c, body.items, p.user_id):
+            c.execute("INSERT OR IGNORE INTO playlist_items VALUES(?,?,?,?)", (pl, src, iid, now))
+    return {"id": pl}
+
+
+@app.patch("/api/playlists/{pl_id}")
+def rename_playlist(pl_id: int, body: PlaylistIn, p: Principal = Depends(auth_user)):
+    with db.conn(CFG) as c:
+        _own_playlist(c, pl_id, p.user_id)
+        c.execute("UPDATE playlists SET name=? WHERE id=?", (body.name.strip(), pl_id))
+    return {"ok": True}
+
+
+@app.delete("/api/playlists/{pl_id}")
+def delete_playlist(pl_id: int, p: Principal = Depends(auth_user)):
+    """Удаляет только плейлист — сами фото остаются."""
+    with db.conn(CFG) as c:
+        pl = _own_playlist(c, pl_id, p.user_id)
+        if pl["is_fav"]:
+            raise HTTPException(400, "«Мой плейлист» удалить нельзя")
+        c.execute("DELETE FROM playlist_items WHERE pl_id=?", (pl_id,))
+        c.execute("DELETE FROM playlists WHERE id=?", (pl_id,))
+    return {"ok": True}
+
+
+@app.post("/api/playlists/{pl_id}/items")
+def playlist_items(pl_id: int, body: PlItemsIn, p: Principal = Depends(auth_user)):
+    with db.conn(CFG) as c:
+        if pl_id == 0:
+            pl_id = _fav_id(c, p.user_id)  # 0 = «Мой плейлист»
+        _own_playlist(c, pl_id, p.user_id)
+        refs = _check_items(c, body.items, p.user_id)
+        now = int(time.time())
+        for src, iid in refs:
+            if body.remove:
+                c.execute("DELETE FROM playlist_items WHERE pl_id=? AND src=? AND item_id=?", (pl_id, src, iid))
+            else:
+                c.execute("INSERT OR IGNORE INTO playlist_items VALUES(?,?,?,?)", (pl_id, src, iid, now))
+        n = c.execute("SELECT COUNT(*) n FROM playlist_items WHERE pl_id=?", (pl_id,)).fetchone()["n"]
+    return {"ok": True, "id": pl_id, "count": n}
+
+
+# --- сортировщик по темам ---------------------------------------------------------
+CLASSIFIER = ai.Classifier(CFG.meta_dir / "models" / "clip-b32")
+_sorter = {"processed": 0, "last": 0.0, "running": False}
+
+
+def _item_path_internal(c, src: str, item_id: int) -> Path | None:
+    if src == "f":
+        r = c.execute("SELECT rel_path, size FROM files WHERE id=?", (item_id,)).fetchone()
+        if not r:
+            return None
+        for root in (STORE.primary, STORE.mirror):
+            if STORE.copy_ok(root, r["rel_path"], r["size"]):
+                return STORE.resolve(root, r["rel_path"])
+        return None
+    r = c.execute("SELECT lf.rel_path, lb.path FROM lib_files lf JOIN libraries lb ON lb.id=lf.lib_id WHERE lf.id=?",
+                  (item_id,)).fetchone()
+    if not r:
+        return None
+    fp = (Path(r["path"]) / r["rel_path"]).resolve()
+    return fp if fp.is_file() else None
+
+
+def _untagged(c, limit: int):
+    return c.execute(
+        "SELECT 'f' AS src, f.id, f.original_name AS name FROM files f "
+        "WHERE NOT EXISTS(SELECT 1 FROM tagged t WHERE t.src='f' AND t.item_id=f.id AND (t.model=? OR t.manual=1)) "
+        "UNION ALL SELECT 'l', lf.id, lf.name FROM lib_files lf "
+        "WHERE NOT EXISTS(SELECT 1 FROM tagged t WHERE t.src='l' AND t.item_id=lf.id AND (t.model=? OR t.manual=1)) "
+        "LIMIT ?", (ai.MODEL_VERSION, ai.MODEL_VERSION, limit)).fetchall()
+
+
+def sort_batch(limit: int = 50) -> int:
+    """Распознаёт темы для очередной порции фото/видео. Возвращает, сколько обработано."""
+    use_model = CLASSIFIER.state == "ready" or CLASSIFIER.load()
+    model = ai.MODEL_VERSION if use_model else "heuristic"
+    done = 0
+    with db.conn(CFG) as c:
+        rows = _untagged(c, limit) if use_model else c.execute(
+            "SELECT 'f' AS src, f.id, f.original_name AS name FROM files f WHERE NOT EXISTS(SELECT 1 FROM tagged t "
+            "WHERE t.src='f' AND t.item_id=f.id) UNION ALL SELECT 'l', lf.id, lf.name FROM lib_files lf "
+            "WHERE NOT EXISTS(SELECT 1 FROM tagged t WHERE t.src='l' AND t.item_id=lf.id) LIMIT ?", (limit,)).fetchall()
+        for r in rows:
+            themes: dict[str, float] = {}
+            kind = media.kind_of(r["name"])
+            if use_model and kind in ("photo", "video"):
+                path = _item_path_internal(c, r["src"], r["id"])
+                img = media.cached(THUMB_DIR, f"{r['src']}{r['id']}", path, "thumb2") if path else None
+                if img:
+                    try:
+                        themes = CLASSIFIER.classify(img)
+                    except Exception as e:
+                        log.warning("Сортировщик: %s — %s", r["name"], e)
+            if not themes:
+                themes = ai.heuristic(r["name"])
+            c.execute("DELETE FROM tags WHERE src=? AND item_id=?", (r["src"], r["id"]))
+            for k, v in themes.items():
+                c.execute("INSERT INTO tags VALUES(?,?,?,?)", (r["src"], r["id"], k, v))
+            c.execute("INSERT OR REPLACE INTO tagged VALUES(?,?,?,0,?)", (r["src"], r["id"], model, int(time.time())))
+            done += 1
+    _sorter["processed"] += done
+    _sorter["last"] = time.time()
+    return done
+
+
+def _sorter_loop():
+    while not _stop.is_set():
+        try:
+            _sorter["running"] = True
+            while not _stop.is_set() and sort_batch(40):
+                _stop.wait(0.2)  # маленькая пауза — компьютер не «зависает»
+        except Exception:
+            log.exception("Сортировщик")
+        finally:
+            _sorter["running"] = False
+        _stop.wait(120)
+
+
+class ThemesIn(BaseModel):
+    themes: list[str] = Field(max_length=5)
+
+
+@app.get("/api/themes")
+def themes_overview(p: Principal = Depends(auth_user)):
+    out = []
+    with db.conn(CFG) as c:
+        for key in ai.THEME_ORDER:
+            sql, args = _items_sql(p, "all", "all", key, 0)
+            n = c.execute(f"SELECT COUNT(*) n FROM ({sql})", args).fetchone()["n"]
+            cover = c.execute(f"SELECT * FROM ({sql}) ORDER BY t DESC LIMIT 4", args).fetchall()
+            out.append({"key": key, "label": ai.theme_label(key), "count": n,
+                        "covers": [_murl(r["src"], r["id"], p.user_id, "thumb2") for r in cover]})
+        sql, args = _items_sql(p, "all", "all", "", 0)
+        total = c.execute(f"SELECT COUNT(*) n FROM ({sql})", args).fetchone()["n"]
+        left = len(_untagged(c, 100000)) if CLASSIFIER.state == "ready" else None
+    return {"themes": out, "total": total, "left": left,
+            "model": {"state": CLASSIFIER.state, "progress": round(CLASSIFIER.progress, 3), "error": CLASSIFIER.error}}
+
+
+@app.post("/api/items/{src}/{item_id}/themes")
+def set_themes(src: str, item_id: int, body: ThemesIn, p: Principal = Depends(auth_user)):
+    """Ручная правка темы: сортировщик больше не будет её менять."""
+    if src not in ("f", "l") or any(t not in ai.THEMES for t in body.themes):
+        raise HTTPException(400, "Неизвестная тема")
+    with db.conn(CFG) as c:
+        if not _check_items(c, [ItemRef(src=src, id=item_id)], p.user_id):
+            raise HTTPException(404, "Файл не найден")
+        c.execute("DELETE FROM tags WHERE src=? AND item_id=?", (src, item_id))
+        for t in body.themes:
+            c.execute("INSERT INTO tags VALUES(?,?,?,1.0)", (src, item_id, t))
+        c.execute("INSERT OR REPLACE INTO tagged VALUES(?,?,'manual',1,?)", (src, item_id, int(time.time())))
+    return {"ok": True}
+
+
+# --- ролики -------------------------------------------------------------------------
+MUSIC_DIR = CFG.primary / "Музыка для роликов"
+MUSIC_EXT = {"mp3", "m4a", "aac", "wav", "ogg", "flac"}
+_reel_queue: "list[int]" = []
+_reel_cv = threading.Condition()
+
+
+class ReelIn(BaseModel):
+    title: str = Field(min_length=1, max_length=80)
+    source: str = Field(default="all", max_length=40)   # all | pl:<id> | lib:<id> | mine
+    theme: str = Field(default="", max_length=20)
+    year: int = Field(default=0, ge=0, le=2100)
+    items: list[ItemRef] = Field(default_factory=list, max_length=300)  # «из выбранных»
+    count: int = Field(default=30, ge=3, le=150)       # сколько фото/видео взять
+    fmt: str = Field(default="16:9", pattern=r"^(16:9|9:16)$")
+    music: str = Field(default="", max_length=200)
+    videos: bool = True
+
+
+def _pick_evenly(rows: list, n: int) -> list:
+    """Если файлов больше, чем нужно — берём равномерно по времени (весь год, а не только январь)."""
+    if len(rows) <= n:
+        return rows
+    step = len(rows) / n
+    return [rows[int(i * step)] for i in range(n)]
+
+
+@app.get("/api/reels/options")
+def reel_options(p: Principal = Depends(auth_user)):
+    MUSIC_DIR.mkdir(parents=True, exist_ok=True)
+    music = sorted(f.name for f in MUSIC_DIR.iterdir() if f.is_file() and media.ext_of(f.name) in MUSIC_EXT)
+    with db.conn(CFG) as c:
+        sql, args = _items_sql(p, "all", "all", "", 0)
+        years = [r["y"] for r in c.execute(
+            f"SELECT strftime('%Y', t/1000, 'unixepoch', 'localtime') y, COUNT(*) n FROM ({sql}) GROUP BY y ORDER BY y DESC",
+            args) if r["y"]]
+    return {"music": music, "years": years, "ffmpeg": bool(media.find_ffmpeg()),
+            "themes": [{"key": k, "label": ai.theme_label(k)} for k in ai.THEME_ORDER], "music_dir": str(MUSIC_DIR)}
+
+
+@app.post("/api/reels")
+def create_reel(body: ReelIn, p: Principal = Depends(auth_user)):
+    if not media.find_ffmpeg():
+        raise HTTPException(400, "Для роликов нужен ffmpeg — запустите update.bat")
+    if body.theme and body.theme not in ai.THEMES:
+        raise HTTPException(400, "Неизвестная тема")
+    if body.music and (Path(body.music).name != body.music or not (MUSIC_DIR / body.music).is_file()):
+        raise HTTPException(400, "Музыка не найдена")
+    with db.conn(CFG) as c:
+        if body.items:
+            refs = _check_items(c, body.items, p.user_id)
+        else:
+            sql, args = _items_sql(p, body.source, "all" if body.videos else "photo", body.theme, body.year)
+            rows = c.execute(f"SELECT src, id, name, t FROM ({sql}) ORDER BY t", args).fetchall() if sql else []
+            rows = [r for r in rows if media.kind_of(r["name"]) in ("photo", "video")]
+            refs = [(r["src"], r["id"]) for r in _pick_evenly(rows, body.count)]
+        if len(refs) < 2:
+            raise HTTPException(400, "Для ролика нужно хотя бы 2 фото или видео")
+        params = body.model_dump()
+        params["refs"] = refs
+        rid = c.execute("INSERT INTO reels(user_id, title, params, state, created_at) VALUES(?,?,?,?,?)",
+                        (p.user_id, body.title.strip(), json.dumps(params, ensure_ascii=False), "queued",
+                         int(time.time()))).lastrowid
+    with _reel_cv:
+        _reel_queue.append(rid)
+        _reel_cv.notify()
+    return {"id": rid, "count": len(refs)}
+
+
+@app.get("/api/reels")
+def list_reels(p: Principal = Depends(auth_user)):
+    with db.conn(CFG) as c:
+        rows = [dict(r) for r in c.execute(
+            "SELECT id, title, state, progress, error, file_id, created_at, finished_at FROM reels "
+            "WHERE user_id=? ORDER BY id DESC LIMIT 50", (p.user_id,))]
+        for r in rows:
+            if r["file_id"]:
+                f = c.execute("SELECT id, original_name AS name, size, COALESCE(taken_at, created_at*1000) AS t, "
+                              "'Ролики' AS album, rel_path, 'f' AS src FROM files WHERE id=? AND user_id=?",
+                              (r["file_id"], p.user_id)).fetchone()
+                r["item"] = _item_json(f, p.user_id) if f else None
+    return {"reels": rows}
+
+
+def _render_reel(rid: int):
+    with db.conn(CFG) as c:
+        r = c.execute("SELECT * FROM reels WHERE id=?", (rid,)).fetchone()
+        if not r or r["state"] != "queued":
+            return
+        u = c.execute("SELECT * FROM users WHERE id=?", (r["user_id"],)).fetchone()
+        c.execute("UPDATE reels SET state='running', progress=0.01 WHERE id=?", (rid,))
+        params = json.loads(r["params"])
+        items, years = [], set()
+        for src, iid in params["refs"]:
+            path = _item_path_internal(c, src, iid)
+            if not path:
+                continue
+            row = c.execute("SELECT original_name AS name, COALESCE(taken_at, created_at*1000) t FROM files WHERE id=?" if src == "f"
+                            else "SELECT name, taken_at t FROM lib_files WHERE id=?", (iid,)).fetchone()
+            kind = media.kind_of(row["name"])
+            if kind == "photo":
+                # готовая копия 2048 px: быстрее, поворот по EXIF учтён, HEIC тоже работает
+                path = media.cached(THUMB_DIR, f"{src}{iid}", path, "w2048") or path
+            items.append({"path": path, "kind": kind})
+            try:
+                years.add(datetime.fromtimestamp(row["t"] / 1000).year)
+            except Exception:
+                pass
+
+    def prog(x):
+        with db.conn(CFG) as c2:
+            c2.execute("UPDATE reels SET progress=? WHERE id=?", (round(x, 3), rid))
+
+    try:
+        sub_parts = []
+        if params.get("theme"):
+            sub_parts.append(ai.theme_label(params["theme"]))
+        if years:
+            sub_parts.append(str(min(years)) if len(years) == 1 else f"{min(years)}–{max(years)}")
+        subtitle = " · ".join(sub_parts) or "FamilyCloud"
+        name = safe_name(f"{r['title']} {datetime.now():%Y-%m-%d %H-%M}.mp4")
+        tmp_out = CFG.meta_dir / "tmp" / f"reel_{rid}.mp4"
+        music = (MUSIC_DIR / params["music"]) if params.get("music") else None
+        reels.render(items, tmp_out, r["title"], subtitle, params.get("fmt", "16:9"), music, progress=prog)
+        sha = sha256_file(tmp_out)
+        size = tmp_out.stat().st_size
+        rel = STORE.place(tmp_out, f"{u['folder']}/Ролики", name, int(time.time() * 1000), sha, dated=False)
+        mirrored = False
+        try:
+            mirrored = STORE.mirror_copy(rel, sha)
+        except Exception as e:
+            log.warning("Ролик: зеркало позже (%s)", e)
+        with db.conn(CFG) as c:
+            dup = c.execute("SELECT id FROM files WHERE user_id=? AND sha256=?", (u["id"], sha)).fetchone()
+            fid = dup["id"] if dup else c.execute(
+                "INSERT INTO files(user_id, sha256, size, rel_path, original_name, taken_at, created_at, mirrored, last_verified) "
+                "VALUES(?,?,?,?,?,?,?,?,?)", (u["id"], sha, size, rel, name, int(time.time() * 1000), int(time.time()),
+                                               int(mirrored), int(time.time()))).lastrowid
+            c.execute("UPDATE reels SET state='done', progress=1, file_id=?, finished_at=? WHERE id=?",
+                      (fid, int(time.time()), rid))
+        log.info("Ролик готов: %s", rel)
+    except Exception as e:
+        log.exception("Ролик %s", rid)
+        with db.conn(CFG) as c:
+            c.execute("UPDATE reels SET state='failed', error=?, finished_at=? WHERE id=?",
+                      (str(e)[-300:], int(time.time()), rid))
+
+
+def _reel_worker():
+    with db.conn(CFG) as c:  # задачи, прерванные перезапуском, — заново в очередь
+        c.execute("UPDATE reels SET state='queued' WHERE state='running'")
+        pending = [r["id"] for r in c.execute("SELECT id FROM reels WHERE state='queued' ORDER BY id")]
+    with _reel_cv:
+        _reel_queue.extend(x for x in pending if x not in _reel_queue)
+    while not _stop.is_set():
+        with _reel_cv:
+            while not _reel_queue and not _stop.is_set():
+                _reel_cv.wait(5)
+            if _stop.is_set():
+                return
+            rid = _reel_queue.pop(0)
+        _render_reel(rid)
 
 
 # --- веб-интерфейс -----------------------------------------------------------

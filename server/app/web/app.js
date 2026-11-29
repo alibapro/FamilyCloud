@@ -178,14 +178,31 @@ function setupUpload() {
 }
 
 // ================= АЛЬБОМ =================
+const cache = { playlists: [] };
+const sel = { on: false, keys: new Map() };   // режим выбора: key -> item
+
+function toast(msg) {
+  const t = $("toast"); t.textContent = msg; t.hidden = false;
+  clearTimeout(toast.timer); toast.timer = setTimeout(() => (t.hidden = true), 2600);
+}
 const album = { items: [], keys: new Set(), offset: 0, total: 0, loading: false, done: false, source: "all", kind: "all", lastMonth: null, grid: null };
+
+function albumQuery(offset, limit) {
+  const theme = album.source.startsWith("theme:") ? album.source.slice(6) : "";
+  const src = theme ? "all" : album.source;
+  return `?source=${encodeURIComponent(src)}&theme=${theme}&kind=${album.kind}&offset=${offset}&limit=${limit}`;
+}
 
 async function loadSources() {
   const sel = $("album-source");
   const cur = sel.value;
   sel.replaceChildren(el("option", { value: "all" }, "Все фото и видео"), el("option", { value: "mine" }, "Мои загрузки"));
   try {
-    const [{ libraries }, { links }] = await Promise.all([api("GET", "/api/libraries"), api("GET", "/api/links")]);
+    const [{ libraries }, { links }, { playlists }, { themes }] = await Promise.all([api("GET", "/api/libraries"), api("GET", "/api/links"), api("GET", "/api/playlists"), api("GET", "/api/themes")]);
+    cache.playlists = playlists;
+    for (const t of themes) THEME_LABELS[t.key] = t.label;
+    sel.append(el("optgroup", { label: "Плейлисты" }, playlists.map((l) => el("option", { value: "pl:" + l.id }, (l.is_fav ? "♥ " : "") + l.name + ` (${l.n})`))));
+    sel.append(el("optgroup", { label: "Темы" }, themes.filter((t) => t.count).map((t) => el("option", { value: "theme:" + t.key }, `${t.label} (${t.count})`))));
     if (libraries.length) sel.append(el("optgroup", { label: "Папки с компьютера" }, libraries.map((l) => el("option", { value: "lib:" + l.id }, l.name))));
     const used = links.filter((l) => l.used_files > 0);
     if (used.length) sel.append(el("optgroup", { label: "Загружено по ссылкам" }, used.map((l) => el("option", { value: "link:" + l.id }, l.label))));
@@ -204,7 +221,7 @@ async function loadAlbumPage() {
   if (album.loading || album.done) return;
   album.loading = true;
   try {
-    const q = `?source=${encodeURIComponent(album.source)}&kind=${album.kind}&offset=${album.offset}&limit=${PAGE}`;
+    const q = albumQuery(album.offset, PAGE);
     const r = await api("GET", "/api/album" + q);
     album.total = r.total;
     album.offset += r.items.length;
@@ -256,7 +273,9 @@ function tile(it, idx) {
   let media = thumbImg(it, false);
   if (!media && it.kind === "video" && it.view) media = videoPoster(it);
   if (!media) media = icon(it);
-  const t = el("button", { class: "tile", title: `${it.name}\n${it.album}`, onclick: () => openViewer(idx) }, media);
+  const t = el("button", { class: "tile" + (sel.keys.has(it.key) ? " sel" : ""), title: `${it.name}\n${it.album}`, "data-key": it.key,
+    onclick: () => { if (sel.on) toggleSel(it, t); else openViewer(idx); } }, media);
+  if (it.fav) t.append(el("span", { class: "fav-mark" }, "♥"));
   if (it.kind === "video") t.append(el("span", { class: "play" }, "▶"));
   return t;
 }
@@ -267,7 +286,7 @@ function startLive() {
   liveTimer = setInterval(async () => {
     if (state.tab !== "album" || document.hidden || !$("viewer").hidden) return;
     try {
-      const r = await api("GET", `/api/album?source=${encodeURIComponent(album.source)}&kind=${album.kind}&offset=0&limit=60`);
+      const r = await api("GET", "/api/album" + albumQuery(0, 60));
       const fresh = r.items.filter((i) => !album.keys.has(i.key));
       if (!fresh.length) return;
       if (wheel.on ? Math.round(wheel.pos) === 0 : scrollY < 300) reloadAlbum();
@@ -285,6 +304,20 @@ function setupAlbum() {
     album.kind = b.dataset.kind; reloadAlbum();
   });
   $("album-refresh").addEventListener("click", reloadAlbum);
+  $("select-toggle").addEventListener("click", () => (sel.on ? endSelect() : startSelect()));
+  $("slideshow").addEventListener("click", async () => {
+    if (!album.items.length) await loadAlbumPage();
+    startSlideshow(album.items, wheel.on ? Math.round(wheel.pos) : 0);
+  });
+  $("sel-cancel").addEventListener("click", endSelect);
+  $("sel-fav").addEventListener("click", async () => { const items = [...sel.keys.values()]; if (!items.length) return; await addToPlaylist(0, items); toast(`В «Мой плейлист»: ${items.length}`); endSelect(); reloadAlbum(); });
+  $("sel-add").addEventListener("click", () => { const items = [...sel.keys.values()]; if (items.length) openPicker(items); });
+  $("sel-reel").addEventListener("click", () => {
+    const items = [...sel.keys.values()];
+    if (items.length < 2) return toast("Выберите хотя бы 2 фото");
+    pendingReelItems = items; endSelect(); selectTab("reels");
+  });
+  $("picker-close").addEventListener("click", () => ($("picker-pop").hidden = true));
   $("album-new").addEventListener("click", () => { scrollTo({ top: 0 }); reloadAlbum(); });
   new IntersectionObserver((ents) => { if (ents[0].isIntersecting && state.tab === "album" && !wheel.on) loadAlbumPage(); }, { rootMargin: "800px" }).observe($("album-sentinel"));
 }
@@ -452,20 +485,26 @@ function setupWheel() {
 }
 
 // ================= ПРОСМОТР =================
-let vIndex = -1;
-function openViewer(idx) {
+let vIndex = -1, vList = null, slideTimer = null, slideOn = false;
+const fromAlbum = () => vList === album.items;
+function openViewer(idx, list) {
+  vList = list || album.items;
   vIndex = idx;
   renderViewer();
   $("viewer").hidden = false;
   document.body.style.overflow = "hidden";
 }
 function renderViewer() {
-  const it = album.items[vIndex];
+  const it = vList[vIndex];
   if (!it) return;
+  clearTimeout(slideTimer);
   const body = $("viewer-body");
   body.replaceChildren();
-  if (it.kind === "video" && it.view) body.append(el("video", { src: it.view, controls: true, autoplay: true, playsinline: true, preload: "metadata" }));
-  else if (it.kind === "photo" && it.view) {
+  if (it.kind === "video" && it.view) {
+    const v = el("video", { src: it.view, controls: true, autoplay: true, playsinline: true, preload: "metadata" });
+    v.addEventListener("ended", () => { if (slideOn) step(1); });
+    body.append(v);
+  } else if (it.kind === "photo" && it.view) {
     // сначала мгновенно — миниатюра, потом браузер сам загружает размер под экран (телефон / ноутбук / 4K)
     const img = el("img", { src: it.thumb2 || it.thumb || it.view, alt: "", class: "photo" });
     body.append(img);
@@ -474,29 +513,104 @@ function renderViewer() {
     full.sizes = "100vw";
     if (it.srcset && it.srcset.length) full.srcset = it.srcset.map((x) => `${x.url} ${x.w}w`).join(", ");
     full.src = it.view;
-    full.onload = () => { if (album.items[vIndex] === it && !img.classList.contains("zoomed")) { img.srcset = full.srcset; img.sizes = full.sizes; img.src = full.src; } };
+    full.onload = () => { if (vList[vIndex] === it && !img.classList.contains("zoomed")) { img.srcset = full.srcset; img.sizes = full.sizes; img.src = full.src; } };
     img.addEventListener("dblclick", () => toggleZoom(img, it));
   } else {
     if (it.thumb) body.append(el("img", { src: it.thumb, alt: "" }));
     else body.append(el("div", { class: "fileicon big" }, it.kind === "video" ? "🎬" : "📄"));
     body.append(el("p", { class: "muted" }, "Этот формат браузер не показывает — скачайте файл."));
   }
+  const total = fromAlbum() ? album.total : vList.length;
   $("viewer-name").textContent = it.name;
-  $("viewer-meta").textContent = ` · ${it.album} · ${fmtMs(it.t)} · ${fmtBytes(it.size)} · ${vIndex + 1} из ${fmtNum(album.total)}`;
+  $("viewer-meta").textContent = ` · ${it.album} · ${fmtMs(it.t)} · ${fmtBytes(it.size)} · ${vIndex + 1} из ${fmtNum(total)}`;
   $("viewer-dl").href = it.download;
   $("viewer-orig").hidden = !(it.kind === "photo" && it.original);
+  $("viewer-fav").textContent = it.fav ? "♥" : "♡";
+  $("viewer-fav").classList.toggle("on", !!it.fav);
+  $("viewer-play").textContent = slideOn ? "⏸" : "▶";
+  renderThemeChips(it);
+  const done = fromAlbum() ? album.done : true;
   $("viewer-prev").disabled = vIndex <= 0;
-  $("viewer-next").disabled = vIndex >= album.items.length - 1 && album.done;
-  if (vIndex > album.items.length - 10 && !album.done) loadAlbumPage();
-  const nx = album.items[vIndex + 1];
+  $("viewer-next").disabled = vIndex >= vList.length - 1 && done;
+  if (fromAlbum() && vIndex > album.items.length - 10 && !album.done) loadAlbumPage();
+  const nx = vList[vIndex + 1];
   if (nx && nx.kind === "photo" && nx.view) new Image().src = nx.view;
+  if (slideOn && it.kind !== "video") slideTimer = setTimeout(() => step(1), 4000);
 }
 async function step(d) {
   const n = vIndex + d;
   if (n < 0) return;
-  if (n >= album.items.length) { if (album.done) return; await loadAlbumPage(); if (n >= album.items.length) return; }
+  if (n >= vList.length) {
+    if (!fromAlbum() || album.done) { if (slideOn) { vIndex = 0; renderViewer(); } return; }
+    await loadAlbumPage(); if (n >= vList.length) return;
+  }
   vIndex = n; $("viewer-body").classList.remove("zoom"); $("viewer-orig").textContent = "Оригинал"; renderViewer();
 }
+function startSlideshow(list, idx = 0) {
+  if (!list.length) return toast("Нечего показывать");
+  slideOn = true;
+  openViewer(idx, list);
+}
+
+const THEME_LABELS = {};
+function renderThemeChips(it) {
+  const box = $("viewer-themes");
+  box.replaceChildren();
+  for (const k of it.themes || []) box.append(el("span", { class: "chip" }, THEME_LABELS[k] || k));
+  const selEl = el("select", { class: "chip-select", title: "Поменять тему" },
+    el("option", { value: "" }, (it.themes || []).length ? "Изменить тему…" : "Указать тему…"),
+    Object.entries(THEME_LABELS).map(([k, v]) => el("option", { value: k }, v)));
+  selEl.addEventListener("change", async () => {
+    if (!selEl.value) return;
+    await api("POST", `/api/items/${it.src}/${it.id}/themes`, { themes: [selEl.value] });
+    it.themes = [selEl.value]; renderThemeChips(it); toast("Тема сохранена");
+  });
+  box.append(selEl);
+}
+
+async function addToPlaylist(plId, items, remove = false) {
+  const r = await api("POST", `/api/playlists/${plId}/items`, { items: items.map((i) => ({ src: i.src, id: i.id })), remove });
+  if (plId === 0 || (cache.playlists.find((p) => p.id === plId) || {}).is_fav) for (const i of items) i.fav = !remove;
+  return r;
+}
+
+async function openPicker(items) {
+  const { playlists } = await api("GET", "/api/playlists");
+  cache.playlists = playlists;
+  const ul = $("picker-list");
+  ul.replaceChildren(...playlists.map((p) => el("li", {}, el("button", { class: "linkish", onclick: async () => {
+    await addToPlaylist(p.id, items); $("picker-pop").hidden = true; toast(`Добавлено в «${p.name}»: ${items.length}`); endSelect();
+  } }, (p.is_fav ? "♥ " : "📃 ") + `${p.name} (${p.n})`))));
+  $("picker-pop").hidden = false;
+  $("picker-create").onclick = async () => {
+    const name = $("picker-new").value.trim();
+    if (!name) return;
+    await api("POST", "/api/playlists", { name, items: items.map((i) => ({ src: i.src, id: i.id })) });
+    $("picker-new").value = ""; $("picker-pop").hidden = true; toast(`Создан плейлист «${name}»`); endSelect();
+  };
+}
+
+// ---- выбор нескольких
+function toggleSel(it, tileEl) {
+  if (sel.keys.has(it.key)) sel.keys.delete(it.key); else sel.keys.set(it.key, it);
+  tileEl.classList.toggle("sel", sel.keys.has(it.key));
+  $("sel-count").textContent = `Выбрано: ${sel.keys.size}`;
+}
+function startSelect() {
+  if (wheel.on) setMode("grid");
+  sel.on = true; sel.keys.clear();
+  document.body.classList.add("selecting");
+  $("selbar").hidden = false; $("sel-count").textContent = "Выбрано: 0";
+  $("select-toggle").textContent = "✕ Отменить выбор";
+}
+function endSelect() {
+  sel.on = false; sel.keys.clear();
+  document.body.classList.remove("selecting");
+  $("selbar").hidden = true;
+  $("select-toggle").textContent = "☑ Выбрать";
+  for (const t of document.querySelectorAll(".tile.sel")) t.classList.remove("sel");
+}
+
 // Полное разрешение с прокруткой: двойной щелчок или кнопка «Оригинал»
 function toggleZoom(img, it) {
   const body = $("viewer-body");
@@ -512,11 +626,19 @@ function toggleZoom(img, it) {
   }
 }
 
-function closeViewer() { if (wheel.on && vIndex >= 0) { wheel.pos = vIndex; wheel.goto = null; wheelKick(); } $("viewer").hidden = true; $("viewer-body").replaceChildren(); $("viewer-body").classList.remove("zoom"); $("viewer-orig").textContent = "Оригинал"; document.body.style.overflow = ""; }
+function closeViewer() { slideOn = false; clearTimeout(slideTimer); if (wheel.on && vIndex >= 0 && fromAlbum()) { wheel.pos = vIndex; wheel.goto = null; wheelKick(); } $("viewer").hidden = true; $("viewer-body").replaceChildren(); $("viewer-body").classList.remove("zoom"); $("viewer-orig").textContent = "Оригинал"; document.body.style.overflow = ""; }
 
 function setupViewer() {
   $("viewer-close").addEventListener("click", closeViewer);
-  $("viewer-orig").addEventListener("click", () => { const img = $("viewer-body").querySelector("img.photo"); if (img) toggleZoom(img, album.items[vIndex]); });
+  $("viewer-orig").addEventListener("click", () => { const img = $("viewer-body").querySelector("img.photo"); if (img) toggleZoom(img, vList[vIndex]); });
+  $("viewer-fav").addEventListener("click", async () => {
+    const it = vList[vIndex]; const was = !!it.fav;
+    await addToPlaylist(0, [it], was);
+    $("viewer-fav").textContent = it.fav ? "♥" : "♡"; $("viewer-fav").classList.toggle("on", !!it.fav);
+    toast(it.fav ? "Добавлено в «Мой плейлист»" : "Убрано из «Моего плейлиста»");
+  });
+  $("viewer-add").addEventListener("click", () => openPicker([vList[vIndex]]));
+  $("viewer-play").addEventListener("click", () => { slideOn = !slideOn; renderViewer(); });
   $("viewer-prev").addEventListener("click", () => step(-1));
   $("viewer-next").addEventListener("click", () => step(1));
   $("viewer-body").addEventListener("click", (e) => { if (e.target.id === "viewer-body") closeViewer(); });
@@ -534,6 +656,126 @@ function setupViewer() {
     if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy)) step(dx < 0 ? 1 : -1);
     else if (dy > 120) closeViewer();
     x0 = null;
+  });
+}
+
+// ================= ТЕМЫ =================
+function openAlbumWith(source) {
+  album.source = source;
+  selectTab("album");
+  loadSources().then(() => { $("album-source").value = source; });
+  reloadAlbum();
+}
+
+let themesTimer = null;
+async function loadThemes() {
+  const r = await api("GET", "/api/themes");
+  for (const t of r.themes) THEME_LABELS[t.key] = t.label;
+  const m = r.model;
+  let st;
+  if (m.state === "ready") st = r.left ? `Сортировщик работает: осталось разобрать ${fmtNum(r.left)} из ${fmtNum(r.total)}. Новые фото разбираются автоматически.` : `Все ${fmtNum(r.total)} файлов разобраны по темам. Новые фото разбираются автоматически.`;
+  else if (m.state === "downloading") st = `Скачивается нейросеть для сортировки: ${Math.round(m.progress * 100)}% (один раз, ~150 МБ)…`;
+  else if (m.state === "unavailable" || m.state === "error") st = `Сортировщик пока не работает: ${m.error}. Сейчас распознаются только скриншоты.`;
+  else st = "Сортировщик запускается…";
+  $("themes-status").textContent = st + " Тему любого фото можно поправить вручную при просмотре.";
+  $("theme-grid").replaceChildren(...r.themes.map((t) => el("button", { class: "theme-card" + (t.count ? "" : " empty"), onclick: () => t.count && openAlbumWith("theme:" + t.key) },
+    el("div", { class: "mosaic" }, t.covers.length ? t.covers.map((u) => el("img", { src: u, alt: "", loading: "lazy" })) : el("div", { class: "fileicon" }, "🗂")),
+    el("div", { class: "theme-title" }, el("b", {}, t.label), el("span", { class: "muted small" }, fmtNum(t.count))))));
+  clearTimeout(themesTimer);
+  if ((m.state === "ready" && r.left) || m.state === "downloading" || m.state === "idle") themesTimer = setTimeout(() => state.tab === "themes" && loadThemes(), 5000);
+}
+
+// ================= ПЛЕЙЛИСТЫ =================
+async function loadPlaylists() {
+  const { playlists } = await api("GET", "/api/playlists");
+  cache.playlists = playlists;
+  $("pl-grid").replaceChildren(...playlists.map((p) => el("div", { class: "theme-card" },
+    el("button", { class: "mosaic one", onclick: () => openAlbumWith("pl:" + p.id) }, p.cover ? el("img", { src: p.cover, alt: "" }) : el("div", { class: "fileicon" }, p.is_fav ? "♥" : "📃")),
+    el("div", { class: "theme-title" }, el("b", {}, (p.is_fav ? "♥ " : "") + p.name), el("span", { class: "muted small" }, `${fmtNum(p.n)} ${plural(p.n, "файл", "файла", "файлов")}`)),
+    el("div", { class: "row wrap pl-actions" },
+      el("button", { class: "ghost", onclick: async () => {
+        const r = await api("GET", `/api/album?source=pl:${p.id}&limit=500`); startSlideshow(r.items.reverse());
+      } }, "▶ Слайдшоу"),
+      el("button", { class: "ghost", onclick: () => { pendingReelPl = p.id; selectTab("reels"); } }, "🎬 Ролик"),
+      p.is_fav ? null : el("button", { class: "ghost", onclick: async () => {
+        const name = prompt("Новое название", p.name); if (!name) return;
+        await api("PATCH", `/api/playlists/${p.id}`, { name }); loadPlaylists();
+      } }, "✎"),
+      p.is_fav ? null : el("button", { class: "danger", onclick: async () => {
+        if (!confirm(`Удалить плейлист «${p.name}»? Сами фото останутся.`)) return;
+        await api("DELETE", `/api/playlists/${p.id}`); loadPlaylists();
+      } }, "Удалить")))));
+}
+function setupPlaylists() {
+  $("pl-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const name = new FormData(e.target).get("name").trim();
+    if (!name) return;
+    await api("POST", "/api/playlists", { name }); e.target.reset(); loadPlaylists();
+  });
+}
+
+// ================= РОЛИКИ =================
+let pendingReelItems = null, pendingReelPl = null, reelTimer = null, reelOpts = null;
+function reelKind() { return new FormData($("reel-form")).get("kind"); }
+function reelUpdate() {
+  const k = reelKind(), f = $("reel-form");
+  $("rk-year").hidden = k !== "year"; $("rk-theme").hidden = k !== "theme"; $("rk-pl").hidden = k !== "pl"; $("rk-year2").hidden = k !== "theme";
+  const auto = { year: "Лучшее за " + f.year.value, theme: (f.theme.selectedOptions[0] || {}).textContent || "Тема", pl: (f.pl.selectedOptions[0] || {}).textContent || "Плейлист", all: "Семейный альбом" }[k];
+  if (!f.title.dataset.touched) f.title.value = pendingReelItems ? `Избранные моменты` : auto;
+}
+async function loadReels() {
+  const f = $("reel-form");
+  if (!reelOpts) {
+    reelOpts = await api("GET", "/api/reels/options");
+    f.year.replaceChildren(...reelOpts.years.map((y) => el("option", { value: y }, y)));
+    f.year2.append(...reelOpts.years.map((y) => el("option", { value: y }, y)));
+    f.theme.replaceChildren(...reelOpts.themes.map((t) => el("option", { value: t.key }, t.label)));
+    f.music.append(...reelOpts.music.map((m) => el("option", { value: m }, m)));
+    $("music-hint").textContent = reelOpts.music.length ? "" : `Чтобы добавить музыку, положите mp3-файлы в папку ${reelOpts.music_dir}`;
+    if (!reelOpts.ffmpeg) $("reel-error").textContent = "Для роликов нужен ffmpeg: запустите update.bat";
+  }
+  const { playlists } = await api("GET", "/api/playlists");
+  f.pl.replaceChildren(...playlists.map((p) => el("option", { value: p.id }, p.name)));
+  if (pendingReelPl) { f.kind.value = "pl"; f.pl.value = pendingReelPl; pendingReelPl = null; }
+  if (pendingReelItems) { $("reel-kind").hidden = true; $("reel-error").textContent = `Ролик из выбранных фото: ${pendingReelItems.length}`; }
+  reelUpdate();
+  await loadReelList();
+}
+async function loadReelList() {
+  const { reels } = await api("GET", "/api/reels");
+  const ul = $("reel-list");
+  ul.replaceChildren(...(reels.length ? reels.map((r) => {
+    const st = { queued: "в очереди…", running: `создаётся… ${Math.round(r.progress * 100)}%`, done: "готов ✓", failed: "ошибка: " + (r.error || "") }[r.state];
+    return el("li", {},
+      el("div", { class: "grow" }, el("b", {}, "🎬 " + r.title), el("div", { class: "muted small" }, st),
+        r.state === "running" || r.state === "queued" ? el("div", { class: "progress" }, el("div", { class: "bar", style: `width:${Math.max(3, r.progress * 100)}%` })) : null),
+      r.item ? el("div", { class: "row" },
+        el("button", { class: "primary", onclick: () => openViewer(0, [r.item]) }, "▶ Смотреть"),
+        el("a", { class: "ghost btn", href: r.item.download }, "Скачать")) : null);
+  }) : [el("li", { class: "muted" }, "Пока нет роликов.")]));
+  clearTimeout(reelTimer);
+  if (reels.some((r) => r.state === "queued" || r.state === "running")) reelTimer = setTimeout(() => state.tab === "reels" && loadReelList(), 2000);
+}
+function setupReels() {
+  const f = $("reel-form");
+  f.addEventListener("change", (e) => { if (e.target.name !== "title") reelUpdate(); });
+  f.title.addEventListener("input", () => (f.title.dataset.touched = "1"));
+  f.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    $("reel-error").textContent = "";
+    const k = reelKind();
+    const body = { title: f.title.value.trim(), count: +f.count.value, fmt: f.fmt.value, music: f.music.value, videos: f.videos.checked };
+    if (pendingReelItems) body.items = pendingReelItems.map((i) => ({ src: i.src, id: i.id }));
+    else if (k === "year") body.year = +f.year.value;
+    else if (k === "theme") { body.theme = f.theme.value; body.year = +f.year2.value; }
+    else if (k === "pl") body.source = "pl:" + f.pl.value;
+    try {
+      const r = await api("POST", "/api/reels", body);
+      toast(`Ролик поставлен в очередь (${r.count} фото/видео)`);
+      pendingReelItems = null; $("reel-kind").hidden = false; delete f.title.dataset.touched; reelUpdate();
+      loadReelList();
+    } catch (err) { $("reel-error").textContent = err.message; }
   });
 }
 
@@ -674,6 +916,10 @@ function selectTab(name) {
   const fail = (e) => alert(e.message);
   if (name === "album") { loadSources(); if (!album.items.length) reloadAlbum(); if (wheel.on) requestAnimationFrame(() => { wheelFit(); wheel.g = null; wheelRender(); }); }
   if (name === "stats") loadStats().catch(fail);
+  if (name === "themes") loadThemes().catch(fail);
+  if (name === "playlists") loadPlaylists().catch(fail);
+  if (name === "reels") loadReels().catch(fail);
+  if (name !== "album" && sel.on) endSelect();
   if (name === "folders") loadFolders().catch(fail);
   if (name === "links") loadLinks().catch(fail);
   try { history.replaceState(null, "", "/#" + name); } catch (_) {}
@@ -690,7 +936,7 @@ function logoutLocal() {
 function startUser() {
   $("nav").hidden = false;
   const want = location.hash.slice(1);
-  selectTab(["album", "upload", "stats", "folders", "links"].includes(want) ? want : "album");
+  selectTab(["album", "themes", "playlists", "reels", "upload", "stats", "folders", "links"].includes(want) ? want : "album");
   startLive();
 }
 
@@ -713,7 +959,7 @@ async function startGuest(token) {
 }
 
 function init() {
-  setupUpload(); setupAlbum(); setupWheel(); setupViewer(); setupFolders(); setupLinks();
+  setupUpload(); setupAlbum(); setupWheel(); setupViewer(); setupPlaylists(); setupReels(); setupFolders(); setupLinks();
   for (const b of document.querySelectorAll(".tab")) b.addEventListener("click", () => selectTab(b.dataset.tab));
   $("logout").addEventListener("click", async () => { try { await api("POST", "/api/auth/logout"); } catch (_) {} logoutLocal(); });
   $("login-form").addEventListener("submit", async (e) => {

@@ -90,6 +90,51 @@ CREATE TABLE IF NOT EXISTS lib_files(
     UNIQUE(lib_id, rel_path)
 );
 CREATE INDEX IF NOT EXISTS idx_lib_files_taken ON lib_files(taken_at);
+-- плейлисты ("Мой плейлист" = is_fav) и их элементы; src: f — загруженный файл, l — файл из папки
+CREATE TABLE IF NOT EXISTS playlists(
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    is_fav INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS playlist_items(
+    pl_id INTEGER NOT NULL REFERENCES playlists(id) ON DELETE CASCADE,
+    src TEXT NOT NULL,
+    item_id INTEGER NOT NULL,
+    added_at INTEGER NOT NULL,
+    PRIMARY KEY(pl_id, src, item_id)
+);
+-- темы (сортировщик); tagged — что уже обработано (manual=1 — тему задал человек)
+CREATE TABLE IF NOT EXISTS tags(
+    src TEXT NOT NULL,
+    item_id INTEGER NOT NULL,
+    theme TEXT NOT NULL,
+    score REAL NOT NULL,
+    PRIMARY KEY(src, item_id, theme)
+);
+CREATE INDEX IF NOT EXISTS idx_tags_theme ON tags(theme);
+CREATE TABLE IF NOT EXISTS tagged(
+    src TEXT NOT NULL,
+    item_id INTEGER NOT NULL,
+    model TEXT NOT NULL,
+    manual INTEGER NOT NULL DEFAULT 0,
+    done_at INTEGER NOT NULL,
+    PRIMARY KEY(src, item_id)
+);
+-- ролики (генерация видео)
+CREATE TABLE IF NOT EXISTS reels(
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    params TEXT NOT NULL,
+    state TEXT NOT NULL,
+    progress REAL NOT NULL DEFAULT 0,
+    error TEXT,
+    file_id INTEGER,
+    created_at INTEGER NOT NULL,
+    finished_at INTEGER
+);
 CREATE INDEX IF NOT EXISTS idx_files_user ON files(user_id);
 CREATE INDEX IF NOT EXISTS idx_files_unmirrored ON files(mirrored);
 """

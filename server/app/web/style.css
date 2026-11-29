@@ -141,3 +141,46 @@ select { font: inherit; padding: 9px 12px; border: 1px solid var(--line); border
 .viewer-body.zoom { overflow: auto; display: block; touch-action: pan-x pan-y pinch-zoom; }
 .viewer-body.zoom img.photo { max-width: none; max-height: none; cursor: zoom-out; }
 @media (max-width: 720px) { .seg button { padding: 7px 10px; } .wheel-hint { display: none; } #viewer-orig { display: none; } }
+
+/* ---- темы, плейлисты ---- */
+.theme-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 14px; margin-top: 12px; }
+.theme-card { display: flex; flex-direction: column; padding: 0; border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); overflow: hidden; text-align: left; color: var(--text); }
+.theme-card.empty { opacity: .45; cursor: default; }
+.mosaic { display: grid; grid-template-columns: 1fr 1fr; aspect-ratio: 4/3; gap: 2px; background: var(--line); padding: 0; border: 0; border-radius: 0; width: 100%; }
+.mosaic.one { grid-template-columns: 1fr; }
+.mosaic img { width: 100%; height: 100%; object-fit: cover; display: block; min-height: 0; }
+.mosaic .fileicon { grid-column: 1 / -1; }
+.theme-title { display: flex; justify-content: space-between; align-items: baseline; padding: 10px 12px; gap: 8px; }
+.pl-actions { padding: 0 10px 10px; gap: 6px; } .pl-actions button { padding: 6px 10px; font-size: 13px; }
+#pl-form input { flex: 1; min-width: 200px; margin: 0; }
+
+/* ---- выбор нескольких ---- */
+.selecting .tile { outline: 2px dashed transparent; }
+.tile.sel { outline: 4px solid var(--accent) !important; outline-offset: -4px; }
+.tile.sel::after { content: "✓"; position: absolute; top: 6px; right: 6px; width: 24px; height: 24px; border-radius: 50%; background: var(--accent); color: #fff; font-size: 14px; display: flex; align-items: center; justify-content: center; }
+.fav-mark { position: absolute; left: 6px; bottom: 4px; color: #ff5c7a; text-shadow: 0 1px 4px rgba(0,0,0,.6); font-size: 16px; }
+.selbar { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 20; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: center;
+  background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 10px 14px; box-shadow: 0 8px 30px rgba(0,0,0,.25); max-width: 96vw; }
+
+/* ---- всплывающие окна ---- */
+.picker { position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 30; display: flex; align-items: center; justify-content: center; padding: 16px; }
+.picker-box { background: var(--card); border-radius: var(--radius); padding: 18px; width: min(420px, 100%); max-height: 90vh; overflow: auto; }
+.picker-box h3 { margin: 0 0 10px; } .picker-box .row input { margin: 0; flex: 1; }
+.toast { position: fixed; left: 50%; top: 76px; transform: translateX(-50%); z-index: 40; background: #1d2230; color: #fff; padding: 10px 18px; border-radius: 12px; box-shadow: 0 6px 20px rgba(0,0,0,.3); }
+
+/* ---- просмотр: ♥, темы ---- */
+.icon-btn { font-size: 20px; padding: 6px 12px; } #viewer-fav.on { color: #ff5c7a; border-color: #ff5c7a; }
+.viewer-bar { flex-wrap: wrap; }
+.chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
+.chip { background: #2b3350; color: #dfe5ff; border-radius: 10px; padding: 2px 8px; font-size: 12px; }
+.chip-select { font-size: 12px; padding: 2px 6px; background: #111; color: #ccc; border-color: #444; border-radius: 8px; }
+
+/* ---- ролики ---- */
+.reel-form .reel-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; margin: 12px 0; }
+.reel-form label { margin: 0; } .reel-form select { width: 100%; margin-top: 4px; }
+.radio { display: inline-flex !important; align-items: center; gap: 6px; color: var(--text) !important; font-size: 15px !important; margin-right: 14px !important; }
+.radio input { width: auto; margin: 0; }
+.big-btn { font-size: 17px; padding: 12px 26px; margin-top: 8px; }
+.grow { flex: 1; min-width: 0; }
+@media (max-width: 720px) { .theme-grid { grid-template-columns: 1fr 1fr; gap: 8px; } .selbar { bottom: 8px; padding: 8px; } .selbar button { padding: 7px 10px; font-size: 13px; } }
+.viewer-bar .chip { flex: 0 0 auto; }

@@ -14,6 +14,9 @@
     <div class="brand"><img src="/static/icon.svg" alt=""><span>FamilyCloud</span></div>
     <nav id="nav" hidden>
       <button data-tab="album" class="tab active">Альбом</button>
+      <button data-tab="themes" class="tab">Темы</button>
+      <button data-tab="playlists" class="tab">Плейлисты</button>
+      <button data-tab="reels" class="tab">Ролики</button>
       <button data-tab="upload" class="tab">Загрузить</button>
       <button data-tab="stats" class="tab">Статистика</button>
       <button data-tab="folders" class="tab">Папки</button>
@@ -52,6 +55,8 @@
         <div class="seg" id="album-kind">
           <button data-kind="all" class="on">Все</button><button data-kind="photo">Фото</button><button data-kind="video">Видео</button>
         </div>
+        <button id="select-toggle" class="ghost">☑ Выбрать</button>
+        <button id="slideshow" class="ghost">▶ Слайдшоу</button>
         <span class="muted small" id="album-count"></span>
         <button id="album-refresh" class="ghost">Обновить</button>
       </div>
@@ -64,6 +69,55 @@
         <div class="wheel-hint muted small">Крутите колёсиком мыши, пальцем или стрелками · нажмите на фото в центре, чтобы открыть</div>
       </div>
       <p class="muted center" id="album-empty" hidden>Здесь пока пусто. Загрузите фото во вкладке «Загрузить» или подключите папку с компьютера во вкладке «Папки».</p>
+    </section>
+
+    <!-- Темы -->
+    <section id="view-themes" hidden>
+      <p class="note" id="themes-status"></p>
+      <div class="theme-grid" id="theme-grid"></div>
+    </section>
+
+    <!-- Плейлисты -->
+    <section id="view-playlists" hidden>
+      <form id="pl-form" class="row wrap card">
+        <input name="name" maxlength="80" placeholder="Название нового плейлиста, например «Лето 2024»" required>
+        <button class="primary" type="submit">Создать плейлист</button>
+      </form>
+      <p class="muted small">Добавлять фото в плейлист можно в альбоме: кнопка «☑ Выбрать» или «+» при просмотре фото. ♥ кладёт фото в «Мой плейлист».</p>
+      <div class="theme-grid" id="pl-grid"></div>
+    </section>
+
+    <!-- Ролики -->
+    <section id="view-reels" hidden>
+      <div class="card">
+        <h2>Сгенерировать ролик</h2>
+        <form id="reel-form" class="reel-form">
+          <div class="row wrap" id="reel-kind">
+            <label class="radio"><input type="radio" name="kind" value="year" checked> Лучшее за год</label>
+            <label class="radio"><input type="radio" name="kind" value="theme"> По теме</label>
+            <label class="radio"><input type="radio" name="kind" value="pl"> Из плейлиста</label>
+            <label class="radio"><input type="radio" name="kind" value="all"> Всё подряд</label>
+          </div>
+          <div class="reel-grid">
+            <label id="rk-year">Год <select name="year"></select></label>
+            <label id="rk-theme" hidden>Тема <select name="theme"></select></label>
+            <label id="rk-pl" hidden>Плейлист <select name="pl"></select></label>
+            <label id="rk-year2" hidden>Только за год <select name="year2"><option value="0">все годы</option></select></label>
+            <label>Название <input name="title" maxlength="80" required></label>
+            <label>Длина <select name="count">
+              <option value="15">~1 минута (15 фото)</option><option value="30" selected>~2 минуты (30 фото)</option>
+              <option value="50">~3 минуты (50 фото)</option><option value="90">~5 минут (90 фото)</option></select></label>
+            <label>Формат <select name="fmt"><option value="16:9">16:9 — телевизор, компьютер</option><option value="9:16">9:16 — телефон, сторис</option></select></label>
+            <label>Музыка <select name="music"><option value="">без музыки</option></select></label>
+          </div>
+          <label class="radio"><input type="checkbox" name="videos" checked> Добавлять короткие отрывки из видео</label>
+          <p class="muted small" id="music-hint"></p>
+          <button class="primary big-btn" type="submit">🎬 Сгенерировать</button>
+          <p class="error" id="reel-error"></p>
+        </form>
+      </div>
+      <h2>Мои ролики</h2>
+      <ul class="links" id="reel-list"></ul>
     </section>
 
     <!-- Загрузка -->
@@ -143,12 +197,35 @@
     <div class="viewer-body" id="viewer-body"></div>
     <button class="nav-btn next" id="viewer-next" aria-label="Следующее">›</button>
     <div class="viewer-bar">
-      <div class="viewer-info"><b id="viewer-name"></b><span id="viewer-meta" class="muted"></span></div>
+      <button id="viewer-fav" class="ghost icon-btn" title="В «Мой плейлист»">♡</button>
+      <button id="viewer-add" class="ghost icon-btn" title="Добавить в плейлист">＋</button>
+      <button id="viewer-play" class="ghost icon-btn" title="Слайдшоу">▶</button>
+      <div class="viewer-info"><b id="viewer-name"></b><span id="viewer-meta" class="muted"></span>
+        <div class="chips" id="viewer-themes"></div></div>
       <button id="viewer-orig" class="ghost">Оригинал</button>
       <a id="viewer-dl" class="primary btn">Скачать</a>
       <button id="viewer-close" class="ghost">Закрыть</button>
     </div>
   </div>
+
+  <div class="selbar" id="selbar" hidden>
+    <b id="sel-count"></b>
+    <button class="ghost" id="sel-fav">♥ В мой плейлист</button>
+    <button class="ghost" id="sel-add">＋ В плейлист…</button>
+    <button class="primary" id="sel-reel">🎬 Ролик из выбранных</button>
+    <button class="ghost" id="sel-cancel">Отмена</button>
+  </div>
+
+  <div class="picker" id="picker-pop" hidden>
+    <div class="picker-box">
+      <h3>Добавить в плейлист</h3>
+      <ul id="picker-list" class="fs"></ul>
+      <div class="row"><input id="picker-new" maxlength="80" placeholder="Новый плейлист"><button class="primary" id="picker-create">Создать</button></div>
+      <button class="ghost wide" id="picker-close">Закрыть</button>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" hidden></div>
 
   <script src="/static/app.js"></script>
 </body>

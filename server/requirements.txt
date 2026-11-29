@@ -3,3 +3,6 @@ uvicorn>=0.29
 argon2-cffi>=23.1
 Pillow>=10.0
 pillow-heif>=0.16
+numpy>=1.26
+onnxruntime>=1.18
+tokenizers>=0.15
