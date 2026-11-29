@@ -194,6 +194,7 @@ async function loadSources() {
 }
 
 function resetAlbum() {
+  wheelReset();
   Object.assign(album, { items: [], keys: new Set(), offset: 0, total: 0, done: false, lastMonth: null, grid: null });
   $("album").replaceChildren();
   $("album-new").hidden = true;
@@ -209,11 +210,12 @@ async function loadAlbumPage() {
     album.offset += r.items.length;
     if (r.items.length < PAGE) album.done = true;
     for (const it of r.items) appendTile(it);
+    if (wheel.on) { wheelRender(); wheelKick(); }
     $("album-count").textContent = `${fmtNum(r.total)} ${plural(r.total, "файл", "файла", "файлов")}`;
     $("album-empty").hidden = r.total > 0;
   } catch (e) { $("album-count").textContent = e.message; }
   finally { album.loading = false; }
-  if (!album.done && state.tab === "album" && $("album-sentinel").getBoundingClientRect().top < innerHeight + 600) loadAlbumPage();
+  if (!album.done && !wheel.on && state.tab === "album" && $("album-sentinel").getBoundingClientRect().top < innerHeight + 600) loadAlbumPage();
 }
 
 function appendTile(it) {
@@ -230,13 +232,32 @@ function appendTile(it) {
   album.grid.append(tile(it, idx));
 }
 
+const icon = (it) => el("div", { class: "fileicon" }, it.kind === "video" ? "🎬" : it.kind === "photo" ? "🖼" : "📄");
+
+// Миниатюра: чёткая и на обычных, и на Retina-экранах (1x/2x)
+function thumbImg(it, big) {
+  if (!it.thumb) return null;
+  const attrs = big ? { src: it.thumb2 || it.thumb } : { src: it.thumb, srcset: it.thumb2 ? `${it.thumb} 1x, ${it.thumb2} 2x` : null };
+  return el("img", { ...attrs, loading: "lazy", decoding: "async", alt: "", onerror: (e) => e.target.replaceWith(icon(it)) });
+}
+
+// Видео без готовой обложки: первый кадр рисует сам браузер, когда плитка появилась на экране
+const videoObserver = new IntersectionObserver((ents) => {
+  for (const e of ents) if (e.isIntersecting) { const v = e.target; v.src = v.dataset.src; videoObserver.unobserve(v); }
+}, { rootMargin: "200px" });
+function videoPoster(it) {
+  const v = el("video", { muted: true, playsinline: true, preload: "metadata", "data-src": it.view + "#t=0.5", disablepictureinpicture: true });
+  v.muted = true;
+  videoObserver.observe(v);
+  return v;
+}
+
 function tile(it, idx) {
-  let media;
-  const icon = () => el("div", { class: "fileicon" }, it.kind === "video" ? "🎬" : it.kind === "photo" ? "🖼" : "📄");
-  if (it.thumb) media = el("img", { src: it.thumb, loading: "lazy", alt: "", onerror: (e) => e.target.replaceWith(icon()) });
-  else media = icon();
+  let media = thumbImg(it, false);
+  if (!media && it.kind === "video" && it.view) media = videoPoster(it);
+  if (!media) media = icon(it);
   const t = el("button", { class: "tile", title: `${it.name}\n${it.album}`, onclick: () => openViewer(idx) }, media);
-  if (it.kind === "video" && it.thumb) t.append(el("span", { class: "play" }, "▶"));
+  if (it.kind === "video") t.append(el("span", { class: "play" }, "▶"));
   return t;
 }
 
@@ -249,7 +270,7 @@ function startLive() {
       const r = await api("GET", `/api/album?source=${encodeURIComponent(album.source)}&kind=${album.kind}&offset=0&limit=60`);
       const fresh = r.items.filter((i) => !album.keys.has(i.key));
       if (!fresh.length) return;
-      if (scrollY < 300) reloadAlbum();
+      if (wheel.on ? Math.round(wheel.pos) === 0 : scrollY < 300) reloadAlbum();
       else { $("album-new").textContent = `Новых файлов: ${fresh.length} — показать`; $("album-new").hidden = false; }
     } catch (_) {}
   }, LIVE_MS);
@@ -265,7 +286,169 @@ function setupAlbum() {
   });
   $("album-refresh").addEventListener("click", reloadAlbum);
   $("album-new").addEventListener("click", () => { scrollTo({ top: 0 }); reloadAlbum(); });
-  new IntersectionObserver((ents) => { if (ents[0].isIntersecting && state.tab === "album") loadAlbumPage(); }, { rootMargin: "800px" }).observe($("album-sentinel"));
+  new IntersectionObserver((ents) => { if (ents[0].isIntersecting && state.tab === "album" && !wheel.on) loadAlbumPage(); }, { rootMargin: "800px" }).observe($("album-sentinel"));
+}
+
+
+// ================= КОЛЕСО (как барабан выбора на iPhone, только с большими фото) =================
+const wheel = { on: false, pos: 0, vel: 0, goto: null, raf: 0, nodes: new Map(), dragging: false, last: 0, lastT: 0, moved: 0, g: null };
+const W_STEP = 24;   // градусов между соседними фото
+const W_SPAN = 7;    // сколько фото рисуется по каждую сторону от центра
+
+// Колесо занимает всё оставшееся место экрана под панелью фильтров
+function wheelFit() {
+  const box = $("wheel");
+  const top = box.getBoundingClientRect().top + scrollY;
+  box.style.height = Math.max(360, innerHeight - top - 12) + "px";
+}
+
+function wheelGeom() {
+  const box = $("wheel");
+  const W = box.clientWidth, H = box.clientHeight;
+  const vertical = innerHeight > innerWidth * 1.05;       // телефон вертикально — колесо крутится вверх-вниз
+  const along = vertical ? Math.min(H * 0.5, W * 0.95) : Math.min(W * 0.4, H * 0.8);
+  const cross = vertical ? Math.min(W * 0.92, along * 1.3) : Math.min(H * 0.86, along * 1.25);
+  const R = (along / 2) / Math.tan((W_STEP * Math.PI) / 360) * 1.04;  // радиус: соседние фото примыкают краями
+  return { vertical, along, cw: vertical ? cross : along, ch: vertical ? along : cross, R };
+}
+
+function wheelCard(it, i) {
+  const g = wheel.g;
+  let media = null;
+  if (it.thumb) {
+    const set = [`${it.thumb} 400w`];
+    if (it.thumb2) set.push(`${it.thumb2} 800w`);
+    for (const x of it.srcset || []) if (x.w <= 2048) set.push(`${x.url} ${x.w}w`);
+    media = el("img", { src: it.thumb2 || it.thumb, srcset: set.join(", "), sizes: Math.round(Math.max(g.cw, g.ch)) + "px", alt: "", draggable: "false", decoding: "async",
+      onerror: (e) => e.target.replaceWith(it.kind === "video" && it.view ? videoPoster(it) : icon(it)) });
+  } else if (it.kind === "video" && it.view) media = videoPoster(it);
+  else media = icon(it);
+  const c = el("div", { class: "wcard", "data-i": i }, media);
+  if (it.kind === "video") c.append(el("span", { class: "play" }, "▶"));
+  return c;
+}
+
+function wheelRender() {
+  if (!wheel.on) return;
+  const g = (wheel.g = wheel.g || wheelGeom());
+  const drum = $("wheel-drum");
+  drum.style.transform = `translateZ(${-g.R}px)`;
+  const n = album.items.length;
+  const lo = Math.max(0, Math.floor(wheel.pos) - W_SPAN), hi = Math.min(n - 1, Math.ceil(wheel.pos) + W_SPAN);
+  for (const [i, node] of wheel.nodes) if (i < lo || i > hi) { node.remove(); wheel.nodes.delete(i); }
+  for (let i = lo; i <= hi; i++) {
+    let node = wheel.nodes.get(i);
+    if (!node) { node = wheelCard(album.items[i], i); wheel.nodes.set(i, node); drum.append(node); }
+    const d = i - wheel.pos, a = d * W_STEP;
+    const st = node.style;
+    st.width = g.cw + "px"; st.height = g.ch + "px";
+    st.transform = g.vertical
+      ? `translate(-50%, -50%) rotateX(${-a}deg) translateZ(${g.R}px)`
+      : `translate(-50%, -50%) rotateY(${a}deg) translateZ(${g.R}px)`;
+    const cos = Math.cos((a * Math.PI) / 180);
+    st.opacity = Math.abs(a) >= 90 ? 0 : Math.max(0.08, cos ** 2.2).toFixed(3);
+    st.zIndex = String(1000 - Math.round(Math.abs(d) * 10));
+    st.pointerEvents = Math.abs(a) < 80 ? "auto" : "none";
+    node.classList.toggle("center", Math.abs(d) < 0.5);
+  }
+  const cur = album.items[Math.round(wheel.pos)];
+  $("wheel-info").textContent = cur ? `${Math.round(wheel.pos) + 1} из ${fmtNum(album.total)} · ${fmtMs(cur.t)} · ${cur.album}` : "";
+  if (hi >= n - 4 && !album.done) loadAlbumPage();
+}
+
+function wheelTick() {
+  wheel.raf = 0;
+  const max = Math.max(0, album.items.length - 1);
+  if (!wheel.dragging) {
+    if (wheel.goto !== null) {
+      const diff = wheel.goto - wheel.pos;
+      wheel.pos += diff * 0.16; wheel.vel = 0;
+      if (Math.abs(diff) < 0.002) { wheel.pos = wheel.goto; wheel.goto = null; }
+    } else if (Math.abs(wheel.vel) > 0.004) {
+      wheel.pos += wheel.vel; wheel.vel *= 0.93;                     // инерция
+    } else {
+      wheel.vel = 0;
+      const diff = Math.round(wheel.pos) - wheel.pos;                // защёлкивание на ближайшем фото
+      wheel.pos = Math.abs(diff) < 0.002 ? Math.round(wheel.pos) : wheel.pos + diff * 0.2;
+    }
+  }
+  if (wheel.pos < 0) { wheel.pos = wheel.dragging ? wheel.pos : wheel.pos * 0.6; if (!wheel.dragging) wheel.vel = 0; }
+  if (wheel.pos > max) { wheel.pos = wheel.dragging ? wheel.pos : max + (wheel.pos - max) * 0.6; if (!wheel.dragging) wheel.vel = 0; }
+  wheelRender();
+  const moving = wheel.dragging || wheel.goto !== null || Math.abs(wheel.vel) > 0.004 || Math.abs(Math.round(wheel.pos) - wheel.pos) > 0.002 || wheel.pos < 0 || wheel.pos > max;
+  if (moving && wheel.on) wheel.raf = requestAnimationFrame(wheelTick);
+}
+const wheelKick = () => { if (!wheel.raf && wheel.on) wheel.raf = requestAnimationFrame(wheelTick); };
+const wheelGo = (i) => { wheel.goto = Math.max(0, Math.min(album.items.length - 1, i)); wheelKick(); };
+
+function setMode(mode) {
+  wheel.on = mode === "wheel";
+  for (const b of $("album-mode").querySelectorAll("button")) b.classList.toggle("on", b.dataset.mode === mode);
+  $("album").hidden = wheel.on; $("album-sentinel").hidden = wheel.on; $("wheel").hidden = !wheel.on;
+  try { localStorage.setItem("fc_mode", mode); } catch (_) {}
+  if (wheel.on) { scrollTo({ top: 0 }); wheelFit(); wheel.g = null; wheelRender(); wheelKick(); }
+}
+
+function wheelReset() {
+  for (const [, node] of wheel.nodes) node.remove();
+  wheel.nodes.clear(); wheel.pos = 0; wheel.vel = 0; wheel.goto = null;
+}
+
+function setupWheel() {
+  const box = $("wheel");
+  for (const b of $("album-mode").querySelectorAll("button")) b.addEventListener("click", () => setMode(b.dataset.mode));
+  box.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    const d = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
+    wheel.goto = null;
+    wheel.vel = Math.max(-0.7, Math.min(0.7, wheel.vel + d / (e.deltaMode === 1 ? 30 : 900)));
+    wheelKick();
+  }, { passive: false });
+  const coord = (e) => (wheel.g && wheel.g.vertical ? e.clientY : e.clientX);
+  box.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0) return;
+    wheel.g = wheel.g || wheelGeom();
+    wheel.dragging = true; wheel.goto = null; wheel.vel = 0; wheel.moved = 0;
+    wheel.last = coord(e); wheel.lastT = performance.now();
+    box.setPointerCapture(e.pointerId);
+    wheelKick();
+  });
+  box.addEventListener("pointermove", (e) => {
+    if (!wheel.dragging) return;
+    const c = coord(e), now = performance.now();
+    const delta = c - wheel.last, stepPx = wheel.g.along * 0.9;
+    wheel.pos -= delta / stepPx;
+    wheel.vel = (-delta / stepPx) * (16 / Math.max(8, now - wheel.lastT));
+    wheel.moved += Math.abs(delta);
+    wheel.last = c; wheel.lastT = now;
+  });
+  const end = (e) => {
+    if (!wheel.dragging) return;
+    wheel.dragging = false;
+    if (performance.now() - wheel.lastT > 80) wheel.vel = 0;          // палец остановился — без инерции
+    if (wheel.moved < 8) {                                             // это был тап
+      const card = document.elementFromPoint(e.clientX, e.clientY)?.closest(".wcard");
+      if (card) {
+        const i = +card.dataset.i;
+        if (i === Math.round(wheel.pos)) openViewer(i); else wheelGo(i);
+      }
+    }
+    wheelKick();
+  };
+  box.addEventListener("pointerup", end);
+  box.addEventListener("pointercancel", end);
+  document.addEventListener("keydown", (e) => {
+    if (!wheel.on || state.tab !== "album" || !$("viewer").hidden) return;
+    const i = wheel.goto ?? Math.round(wheel.pos);
+    if (["ArrowDown", "ArrowRight", "PageDown"].includes(e.key)) { e.preventDefault(); wheelGo(i + 1); }
+    if (["ArrowUp", "ArrowLeft", "PageUp"].includes(e.key)) { e.preventDefault(); wheelGo(i - 1); }
+    if (e.key === "Home") wheelGo(0);
+    if (e.key === "Enter") openViewer(Math.round(wheel.pos));
+  });
+  window.addEventListener("resize", () => { if (wheel.on) { wheelFit(); wheel.g = null; wheelRender(); } });
+  let saved = "grid";
+  try { saved = localStorage.getItem("fc_mode") || "grid"; } catch (_) {}
+  setMode(saved);
 }
 
 // ================= ПРОСМОТР =================
@@ -283,9 +466,16 @@ function renderViewer() {
   body.replaceChildren();
   if (it.kind === "video" && it.view) body.append(el("video", { src: it.view, controls: true, autoplay: true, playsinline: true, preload: "metadata" }));
   else if (it.kind === "photo" && it.view) {
-    const img = el("img", { src: it.thumb || it.view, alt: "" });
+    // сначала мгновенно — миниатюра, потом браузер сам загружает размер под экран (телефон / ноутбук / 4K)
+    const img = el("img", { src: it.thumb2 || it.thumb || it.view, alt: "", class: "photo" });
     body.append(img);
-    if (it.thumb) { const full = new Image(); full.onload = () => { if (album.items[vIndex] === it) img.src = it.view; }; full.src = it.view; }
+    const full = new Image();
+    full.decoding = "async";
+    full.sizes = "100vw";
+    if (it.srcset && it.srcset.length) full.srcset = it.srcset.map((x) => `${x.url} ${x.w}w`).join(", ");
+    full.src = it.view;
+    full.onload = () => { if (album.items[vIndex] === it && !img.classList.contains("zoomed")) { img.srcset = full.srcset; img.sizes = full.sizes; img.src = full.src; } };
+    img.addEventListener("dblclick", () => toggleZoom(img, it));
   } else {
     if (it.thumb) body.append(el("img", { src: it.thumb, alt: "" }));
     else body.append(el("div", { class: "fileicon big" }, it.kind === "video" ? "🎬" : "📄"));
@@ -294,6 +484,7 @@ function renderViewer() {
   $("viewer-name").textContent = it.name;
   $("viewer-meta").textContent = ` · ${it.album} · ${fmtMs(it.t)} · ${fmtBytes(it.size)} · ${vIndex + 1} из ${fmtNum(album.total)}`;
   $("viewer-dl").href = it.download;
+  $("viewer-orig").hidden = !(it.kind === "photo" && it.original);
   $("viewer-prev").disabled = vIndex <= 0;
   $("viewer-next").disabled = vIndex >= album.items.length - 1 && album.done;
   if (vIndex > album.items.length - 10 && !album.done) loadAlbumPage();
@@ -304,12 +495,28 @@ async function step(d) {
   const n = vIndex + d;
   if (n < 0) return;
   if (n >= album.items.length) { if (album.done) return; await loadAlbumPage(); if (n >= album.items.length) return; }
-  vIndex = n; renderViewer();
+  vIndex = n; $("viewer-body").classList.remove("zoom"); $("viewer-orig").textContent = "Оригинал"; renderViewer();
 }
-function closeViewer() { $("viewer").hidden = true; $("viewer-body").replaceChildren(); document.body.style.overflow = ""; }
+// Полное разрешение с прокруткой: двойной щелчок или кнопка «Оригинал»
+function toggleZoom(img, it) {
+  const body = $("viewer-body");
+  if (img.classList.toggle("zoomed")) {
+    body.classList.add("zoom");
+    img.removeAttribute("srcset");
+    img.src = it.original || img.src;
+    $("viewer-orig").textContent = "Вписать в экран";
+  } else {
+    body.classList.remove("zoom");
+    $("viewer-orig").textContent = "Оригинал";
+    renderViewer();
+  }
+}
+
+function closeViewer() { if (wheel.on && vIndex >= 0) { wheel.pos = vIndex; wheel.goto = null; wheelKick(); } $("viewer").hidden = true; $("viewer-body").replaceChildren(); $("viewer-body").classList.remove("zoom"); $("viewer-orig").textContent = "Оригинал"; document.body.style.overflow = ""; }
 
 function setupViewer() {
   $("viewer-close").addEventListener("click", closeViewer);
+  $("viewer-orig").addEventListener("click", () => { const img = $("viewer-body").querySelector("img.photo"); if (img) toggleZoom(img, album.items[vIndex]); });
   $("viewer-prev").addEventListener("click", () => step(-1));
   $("viewer-next").addEventListener("click", () => step(1));
   $("viewer-body").addEventListener("click", (e) => { if (e.target.id === "viewer-body") closeViewer(); });
@@ -322,7 +529,7 @@ function setupViewer() {
   let x0 = null, y0 = null;
   $("viewer").addEventListener("touchstart", (e) => { x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; }, { passive: true });
   $("viewer").addEventListener("touchend", (e) => {
-    if (x0 === null) return;
+    if (x0 === null || $("viewer-body").classList.contains("zoom")) { x0 = null; return; }
     const dx = e.changedTouches[0].clientX - x0, dy = e.changedTouches[0].clientY - y0;
     if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy)) step(dx < 0 ? 1 : -1);
     else if (dy > 120) closeViewer();
@@ -465,7 +672,7 @@ function selectTab(name) {
   for (const b of document.querySelectorAll(".tab")) b.classList.toggle("active", b.dataset.tab === name);
   show("view-" + name);
   const fail = (e) => alert(e.message);
-  if (name === "album") { loadSources(); if (!album.items.length) reloadAlbum(); }
+  if (name === "album") { loadSources(); if (!album.items.length) reloadAlbum(); if (wheel.on) requestAnimationFrame(() => { wheelFit(); wheel.g = null; wheelRender(); }); }
   if (name === "stats") loadStats().catch(fail);
   if (name === "folders") loadFolders().catch(fail);
   if (name === "links") loadLinks().catch(fail);
@@ -506,7 +713,7 @@ async function startGuest(token) {
 }
 
 function init() {
-  setupUpload(); setupAlbum(); setupViewer(); setupFolders(); setupLinks();
+  setupUpload(); setupAlbum(); setupWheel(); setupViewer(); setupFolders(); setupLinks();
   for (const b of document.querySelectorAll(".tab")) b.addEventListener("click", () => selectTab(b.dataset.tab));
   $("logout").addEventListener("click", async () => { try { await api("POST", "/api/auth/logout"); } catch (_) {} logoutLocal(); });
   $("login-form").addEventListener("submit", async (e) => {

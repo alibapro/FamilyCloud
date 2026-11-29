@@ -668,7 +668,7 @@ def download(file_id: int, p: Principal = Depends(auth_user)):
 # Элементы альбома: "f" — файл, загруженный в облако (виден владельцу),
 #                   "l" — файл из подключённой папки компьютера (виден всей семье).
 THUMB_DIR = CFG.meta_dir / "cache"
-VARIANTS = {"raw", "dl", "thumb", "preview"}
+VARIANTS = {"raw", "dl"} | set(media.VARIANT_SIZES)
 
 
 def _msign(src: str, item_id: int, user_id: int, exp: int, variant: str) -> str:
@@ -687,16 +687,27 @@ def _item_json(r, user_id: int) -> dict:
     kind = media.kind_of(name)
     mime = mimetypes.guess_type(name)[0] or ""
     inline = mime in SAFE_INLINE
-    can_thumb = (kind == "photo" and ext in media.THUMBABLE) or (kind == "video" and bool(media.FFMPEG))
+    photo_ok = kind == "photo" and ext in media.THUMBABLE
+    can_thumb = photo_ok or (kind == "video" and bool(media.find_ffmpeg()))
     album_name = r["album"]
     if album_name == "Альбомы" and r["rel_path"] and "/Альбомы/" in r["rel_path"]:
         album_name = r["rel_path"].split("/Альбомы/", 1)[1].split("/")[0]  # имя загруженной папки
-    view = "raw" if inline else ("preview" if kind == "photo" and ext in media.THUMBABLE else None)
+    # набор размеров для просмотра: браузер выберет нужный под ширину и плотность экрана
+    srcset = [{"url": _murl(src, iid, user_id, v), "w": media.VARIANT_SIZES[v][0]} for v in media.PHOTO_WIDTHS] if photo_ok else []
+    if kind == "video":
+        view = _murl(src, iid, user_id, "raw") if inline else None
+    elif photo_ok:
+        view = _murl(src, iid, user_id, "w2048")
+    else:
+        view = _murl(src, iid, user_id, "raw") if inline else None
     return {
         "key": f"{src}{iid}", "src": src, "id": iid, "name": name, "size": r["size"], "t": r["t"], "kind": kind,
         "album": album_name,
         "thumb": _murl(src, iid, user_id, "thumb") if can_thumb else None,
-        "view": _murl(src, iid, user_id, view) if view else None,
+        "thumb2": _murl(src, iid, user_id, "thumb2") if can_thumb else None,
+        "srcset": srcset,
+        "view": view,
+        "original": _murl(src, iid, user_id, "raw") if inline else (_murl(src, iid, user_id, "w3200") if photo_ok else None),
         "download": _murl(src, iid, user_id, "dl"),
     }
 
@@ -782,7 +793,7 @@ def media_get(src: str, item_id: int, variant: str, u: int, e: int, s: str):
     if e < time.time() or not hmac.compare_digest(_msign(src, item_id, u, e, variant), s):
         raise HTTPException(403, "Ссылка устарела — обновите страницу")
     path, name, _ = _resolve_item(src, item_id, u)
-    if variant in ("thumb", "preview"):
+    if variant in media.VARIANT_SIZES:
         out = media.cached(THUMB_DIR, f"{src}{item_id}", path, variant)
         if not out:
             raise HTTPException(404, "Миниатюра недоступна")
@@ -864,7 +875,7 @@ def stats(p: Principal = Depends(auth_user)):
         "links": links,
         "users": users,
         "mirror": STORE.mirror is not None,
-        "thumbs": {"photos": media.PIL_OK, "heic": media.HEIC, "video": bool(media.FFMPEG)},
+        "thumbs": {"photos": media.PIL_OK, "heic": media.HEIC, "video": bool(media.find_ffmpeg())},
     }
 
 

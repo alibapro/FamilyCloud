@@ -46,6 +46,9 @@
     <section id="view-album" hidden>
       <div class="toolbar">
         <select id="album-source" aria-label="Источник"><option value="all">Все фото и видео</option></select>
+        <div class="seg" id="album-mode" title="Вид альбома">
+          <button data-mode="grid" class="on">▦ Сетка</button><button data-mode="wheel">◎ Колесо</button>
+        </div>
         <div class="seg" id="album-kind">
           <button data-kind="all" class="on">Все</button><button data-kind="photo">Фото</button><button data-kind="video">Видео</button>
         </div>
@@ -55,6 +58,11 @@
       <button id="album-new" class="new-banner" hidden></button>
       <div id="album"></div>
       <div id="album-sentinel" class="sentinel"></div>
+      <div id="wheel" hidden>
+        <div id="wheel-drum"></div>
+        <div class="wheel-info" id="wheel-info"></div>
+        <div class="wheel-hint muted small">Крутите колёсиком мыши, пальцем или стрелками · нажмите на фото в центре, чтобы открыть</div>
+      </div>
       <p class="muted center" id="album-empty" hidden>Здесь пока пусто. Загрузите фото во вкладке «Загрузить» или подключите папку с компьютера во вкладке «Папки».</p>
     </section>
 
@@ -136,6 +144,7 @@
     <button class="nav-btn next" id="viewer-next" aria-label="Следующее">›</button>
     <div class="viewer-bar">
       <div class="viewer-info"><b id="viewer-name"></b><span id="viewer-meta" class="muted"></span></div>
+      <button id="viewer-orig" class="ghost">Оригинал</button>
       <a id="viewer-dl" class="primary btn">Скачать</a>
       <button id="viewer-close" class="ghost">Закрыть</button>
     </div>

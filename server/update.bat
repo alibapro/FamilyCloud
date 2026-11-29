@@ -10,6 +10,11 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
+where ffmpeg >nul 2>&1
+if errorlevel 1 if not exist "%LOCALAPPDATA%\Microsoft\WinGet\Links\ffmpeg.exe" (
+  echo [2b] Installing ffmpeg for video previews...
+  winget install -e --id Gyan.FFmpeg --accept-package-agreements --accept-source-agreements --silent
+)
 echo [3/3] Starting server...
 start "FamilyCloud" /min "%~dp0start.bat"
 timeout /t 5 >nul

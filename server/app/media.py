@@ -29,7 +29,27 @@ except Exception:  # Pillow не установлен — миниатюр не 
     PIL_OK = False
     HEIC = False
 
-FFMPEG = shutil.which("ffmpeg")
+_ff_cache = {"path": None, "checked": 0.0}
+
+
+def find_ffmpeg() -> str | None:
+    """ffmpeg из PATH или из стандартных мест установки (winget, C:\\ffmpeg, папка tools рядом с сервером).
+    Проверяется заново раз в минуту — можно установить ffmpeg без перезапуска сервера."""
+    if _ff_cache["path"] or time.time() - _ff_cache["checked"] < 60:
+        return _ff_cache["path"]
+    _ff_cache["checked"] = time.time()
+    cands = [shutil.which("ffmpeg")]
+    if os.name == "nt":
+        la = os.environ.get("LOCALAPPDATA", "")
+        cands += [os.path.join(la, "Microsoft", "WinGet", "Links", "ffmpeg.exe"),
+                  str(Path(__file__).resolve().parent.parent / "tools" / "ffmpeg.exe"),
+                  r"C:\ffmpeg\bin\ffmpeg.exe"]
+        cands += [str(x) for x in Path(la, "Microsoft", "WinGet", "Packages").glob("Gyan.FFmpeg*/*/bin/ffmpeg.exe")] if la else []
+    for c in cands:
+        if c and os.path.isfile(c):
+            _ff_cache["path"] = c
+            break
+    return _ff_cache["path"]
 
 
 def ext_of(name: str) -> str:
@@ -81,36 +101,63 @@ def make_image(src: Path, dst: Path, size: int, quality: int) -> bool:
 
 
 def make_video_thumb(src: Path, dst: Path, size: int) -> bool:
-    """Кадр из видео — только если установлен ffmpeg."""
-    if not FFMPEG:
+    """Кадр из видео (через ffmpeg). Для коротких роликов берётся самый первый кадр."""
+    ff = find_ffmpeg()
+    if not ff:
         return False
     dst.parent.mkdir(parents=True, exist_ok=True)
     tmp = dst.with_suffix(".tmp.jpg")
-    try:
-        subprocess.run(
-            [FFMPEG, "-y", "-loglevel", "error", "-ss", "1", "-i", str(src), "-frames:v", "1",
-             "-vf", f"scale='min({size},iw)':-2", str(tmp)],
-            timeout=30, check=True,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-        )
-        os.replace(tmp, dst)
-        return True
-    except Exception:
+    for seek in ("1", "0"):
+        try:
+            subprocess.run(
+                [ff, "-y", "-loglevel", "error", "-ss", seek, "-i", str(src), "-frames:v", "1",
+                 "-vf", f"scale='min({size},iw)':-2", "-q:v", "3", str(tmp)],
+                timeout=60, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            if tmp.exists() and tmp.stat().st_size > 0:
+                os.replace(tmp, dst)
+                return True
+        except Exception:
+            pass
         tmp.unlink(missing_ok=True)
-        return False
+    return False
+
+
+# Размеры (по длинной стороне) и качество JPEG. Браузер сам выбирает подходящий под экран.
+VARIANT_SIZES = {
+    "thumb": (400, 76),    # плитка в сетке
+    "thumb2": (800, 80),   # плитка на экранах высокой плотности, колесо
+    "w1280": (1280, 85),   # телефон
+    "w2048": (2048, 86),   # ноутбук / планшет
+    "w3200": (3200, 88),   # 4K и увеличение
+}
+PHOTO_WIDTHS = ("w1280", "w2048", "w3200")
 
 
 def cached(cache_dir: Path, key: str, src: Path, variant: str) -> Path | None:
-    """variant: thumb (360px) или preview (1600px). Кеш на диске, обновляется при изменении файла."""
+    """Готовит (один раз) и возвращает уменьшенную копию. Кеш обновляется при изменении файла."""
     try:
         st = src.stat()
     except OSError:
         return None
+    is_video = kind_of(src.name) == "video"
+    if variant not in VARIANT_SIZES or (is_video and variant not in ("thumb", "thumb2")):
+        return None
     dst = cache_dir / variant / key[:2] / f"{key}_{int(st.st_mtime)}_{st.st_size}.jpg"
     if dst.exists():
         return dst
-    size, q = (360, 72) if variant == "thumb" else (1600, 85)
-    ok = make_video_thumb(src, dst, size) if kind_of(src.name) == "video" else make_image(src, dst, size, q)
+    fail = dst.with_suffix(".fail")
+    if fail.exists() and time.time() - fail.stat().st_mtime < 86400:
+        return None  # недавно не получилось — не пытаемся на каждый запрос
+    size, q = VARIANT_SIZES[variant]
+    ok = make_video_thumb(src, dst, size) if is_video else make_image(src, dst, size, q)
+    if not ok:
+        try:
+            fail.parent.mkdir(parents=True, exist_ok=True)
+            fail.touch()
+        except OSError:
+            pass
     return dst if ok else None
 
 
