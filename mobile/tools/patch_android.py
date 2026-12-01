@@ -140,6 +140,33 @@ def patch_gradle_groovy(p: Path) -> None:
     print("  build.gradle: OK")
 
 
+PROGUARD = """# FamilyCloud: на случай, если сборщик всё же включит ужатие кода
+-keep class androidx.work.** { *; }
+-keep class * extends androidx.room.RoomDatabase { <init>(); }
+-keep class androidx.room.** { *; }
+-keep class com.google.gson.reflect.TypeToken { *; }
+-keep class * extends com.google.gson.reflect.TypeToken
+-keep class com.dexterous.** { *; }
+-dontwarn com.google.android.play.core.**
+"""
+
+
+def patch_proguard(app: Path) -> None:
+    (app / "proguard-rules.pro").write_text(PROGUARD, encoding="utf-8")
+    for name in ("build.gradle.kts", "build.gradle"):
+        g = app / name
+        if not g.exists():
+            continue
+        s = g.read_text(encoding="utf-8")
+        if "proguard-rules.pro" not in s:
+            line = ('            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")'
+                    if name.endswith(".kts") else
+                    "            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'")
+            s = re.sub(r"(buildTypes\s*\{\s*release\s*\{)", lambda m: m.group(1) + "\n" + line, s, count=1)
+            g.write_text(s, encoding="utf-8")
+    print("  proguard-rules.pro: OK")
+
+
 def main():
     if len(sys.argv) != 2:
         sys.exit(__doc__)
@@ -157,6 +184,7 @@ def main():
         patch_gradle_groovy(app / "build.gradle")
     else:
         sys.exit("Не найден android/app/build.gradle(.kts)")
+    patch_proguard(app)
     print("Готово.")
 
 
