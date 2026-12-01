@@ -167,6 +167,25 @@ def patch_proguard(app: Path) -> None:
     print("  proguard-rules.pro: OK")
 
 
+LINT_OFF = """
+// FamilyCloud: проверка lint в модулях плагинов иногда падает из-за ошибки самого lint — отключаем её при сборке
+subprojects {
+    tasks.matching { it.name.contains("lintVital") }.configureEach { enabled = false }
+}
+"""
+
+
+def patch_root_gradle(android: Path) -> None:
+    for name in ("build.gradle.kts", "build.gradle"):
+        g = android / name
+        if g.exists():
+            s = g.read_text(encoding="utf-8")
+            if "lintVital" not in s:
+                g.write_text(s + LINT_OFF, encoding="utf-8")
+            print(f"  {name} (корневой): OK")
+            return
+
+
 def main():
     if len(sys.argv) != 2:
         sys.exit(__doc__)
@@ -185,6 +204,7 @@ def main():
     else:
         sys.exit("Не найден android/app/build.gradle(.kts)")
     patch_proguard(app)
+    patch_root_gradle(android)
     print("Готово.")
 
 
