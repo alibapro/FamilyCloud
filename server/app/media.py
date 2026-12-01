@@ -16,7 +16,8 @@ MEDIA_EXT = PHOTO_EXT | VIDEO_EXT
 THUMBABLE = {"jpg", "jpeg", "png", "gif", "webp", "bmp", "tif", "tiff", "heic", "heif"}
 
 try:
-    from PIL import Image, ImageOps
+    from PIL import Image, ImageFile, ImageOps
+    ImageFile.LOAD_TRUNCATED_IMAGES = True  # недописанные/повреждённые JPEG показываем, сколько уцелело
     try:
         import pillow_heif  # type: ignore
         pillow_heif.register_heif_opener()
