@@ -188,3 +188,11 @@ select { font: inherit; padding: 9px 12px; border: 1px solid var(--line); border
 /* ---- внутри приложения: выход и загрузка — в самом приложении ---- */
 .in-app #logout, .in-app .tab[data-tab="upload"], .in-app .tab[data-tab="folders"], .in-app .tab[data-tab="links"] { display: none; }
 .in-app .top { padding: 6px 10px; } .in-app .brand { display: none; }
+
+/* ---- ожидание видео ---- */
+.video-wait { position: relative; max-width: 100%; max-height: 100%; display: flex; align-items: center; justify-content: center; }
+.video-wait img { max-width: 100%; max-height: 80vh; object-fit: contain; filter: brightness(.45); }
+.video-wait-text { position: absolute; display: flex; flex-direction: column; align-items: center; gap: 12px; color: #fff; text-align: center; padding: 16px; }
+.video-wait:not(:has(img)) .video-wait-text { position: static; }
+.spinner { width: 42px; height: 42px; border: 4px solid rgba(255,255,255,.3); border-top-color: #fff; border-radius: 50%; animation: spin 0.9s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }

@@ -671,7 +671,7 @@ def download(file_id: int, p: Principal = Depends(auth_user)):
 # Элементы альбома: "f" — файл, загруженный в облако (виден владельцу),
 #                   "l" — файл из подключённой папки компьютера (виден всей семье).
 THUMB_DIR = CFG.meta_dir / "cache"
-VARIANTS = {"raw", "dl"} | set(media.VARIANT_SIZES)
+VARIANTS = {"raw", "dl", media.VIDEO_PREVIEW} | set(media.VARIANT_SIZES)
 
 
 def _msign(src: str, item_id: int, user_id: int, exp: int, variant: str) -> str:
@@ -698,7 +698,8 @@ def _item_json(r, user_id: int) -> dict:
     # набор размеров для просмотра: браузер выберет нужный под ширину и плотность экрана
     srcset = [{"url": _murl(src, iid, user_id, v), "w": media.VARIANT_SIZES[v][0]} for v in media.PHOTO_WIDTHS] if photo_ok else []
     if kind == "video":
-        view = _murl(src, iid, user_id, "raw") if inline else None
+        # лёгкая копия 720p играет везде (HEVC/MOV/AVI тоже) и быстро грузится через интернет
+        view = _murl(src, iid, user_id, media.VIDEO_PREVIEW) if media.find_ffmpeg() else (_murl(src, iid, user_id, "raw") if inline else None)
     elif photo_ok:
         view = _murl(src, iid, user_id, "w2048")
     else:
@@ -844,6 +845,37 @@ def _resolve_item(src: str, item_id: int, user_id: int) -> tuple[Path, str, int]
     raise HTTPException(404, "Файл не найден")
 
 
+_vp_lock = threading.Lock()
+_vp_busy: set[str] = set()
+_vp_sem = threading.Semaphore(1)  # одно видео за раз — компьютер не перегружается
+
+
+def _video_preview(key: str, path: Path) -> tuple[str, Path | None]:
+    dst = media.video_preview_path(THUMB_DIR, key, path)
+    if dst is None:
+        return "failed", None
+    if dst.exists():
+        return "ready", dst
+    fail = dst.with_suffix(".fail")
+    if fail.exists() and time.time() - fail.stat().st_mtime < 86400:
+        return "failed", None
+    with _vp_lock:
+        if key not in _vp_busy:
+            _vp_busy.add(key)
+
+            def work():
+                try:
+                    with _vp_sem:
+                        if not dst.exists():
+                            media.make_video_preview(path, dst)
+                finally:
+                    with _vp_lock:
+                        _vp_busy.discard(key)
+
+            threading.Thread(target=work, daemon=True).start()
+    return "preparing", None
+
+
 @app.get("/api/m/{src}/{item_id}/{variant}")
 def media_get(src: str, item_id: int, variant: str, u: int, e: int, s: str):
     if src not in ("f", "l") or variant not in VARIANTS:
@@ -851,7 +883,14 @@ def media_get(src: str, item_id: int, variant: str, u: int, e: int, s: str):
     if e < time.time() or not hmac.compare_digest(_msign(src, item_id, u, e, variant), s):
         raise HTTPException(403, "Ссылка устарела — обновите страницу")
     path, name, _ = _resolve_item(src, item_id, u)
-    if variant in media.VARIANT_SIZES:
+    if variant == media.VIDEO_PREVIEW:
+        state, out = _video_preview(f"{src}{item_id}", path)
+        if state == "preparing":
+            return JSONResponse(status_code=202, content={"state": "preparing"}, headers={"Cache-Control": "no-store"})
+        if state != "ready":
+            raise HTTPException(404, "Видео не удалось подготовить — скачайте оригинал")
+        resp = FileResponse(out, media_type="video/mp4", content_disposition_type="inline")
+    elif variant in media.VARIANT_SIZES:
         out = media.cached(THUMB_DIR, f"{src}{item_id}", path, variant)
         if not out:
             raise HTTPException(404, "Миниатюра недоступна")

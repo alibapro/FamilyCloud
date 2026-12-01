@@ -490,8 +490,8 @@ const fromAlbum = () => vList === album.items;
 function openViewer(idx, list) {
   vList = list || album.items;
   vIndex = idx;
-  renderViewer();
   $("viewer").hidden = false;
+  renderViewer();
   document.body.style.overflow = "hidden";
 }
 function renderViewer() {
@@ -501,9 +501,7 @@ function renderViewer() {
   const body = $("viewer-body");
   body.replaceChildren();
   if (it.kind === "video" && it.view) {
-    const v = el("video", { src: it.view, controls: true, autoplay: true, playsinline: true, preload: "metadata" });
-    v.addEventListener("ended", () => { if (slideOn) step(1); });
-    body.append(v);
+    playVideo(it, body);
   } else if (it.kind === "photo" && it.view) {
     // сначала мгновенно — миниатюра, потом браузер сам загружает размер под экран (телефон / ноутбук / 4K)
     const img = el("img", { src: it.thumb2 || it.thumb || it.view, alt: "", class: "photo" });
@@ -537,6 +535,35 @@ function renderViewer() {
   if (nx && nx.kind === "photo" && nx.view) new Image().src = nx.view;
   if (slideOn && it.kind !== "video") slideTimer = setTimeout(() => step(1), 4000);
 }
+// Видео: сервер при первом просмотре готовит лёгкую копию (720p) — ждём её, потом играем
+async function playVideo(it, body) {
+  const wait = el("div", { class: "video-wait" },
+    it.thumb2 || it.thumb ? el("img", { src: it.thumb2 || it.thumb, alt: "" }) : null,
+    el("div", { class: "video-wait-text" }, el("div", { class: "spinner" }), el("span", {}, "Загружаю видео…")));
+  body.append(wait);
+  const start = Date.now();
+  for (;;) {
+    if (vList[vIndex] !== it || $("viewer").hidden) return;   // пользователь уже листнул дальше
+    let r;
+    try { r = await fetch(it.view, { headers: { Range: "bytes=0-1" } }); } catch (_) { r = null; }
+    if (vList[vIndex] !== it || $("viewer").hidden) return;
+    if (r && (r.status === 200 || r.status === 206)) break;
+    if (r && r.status === 202) {
+      const sec = Math.round((Date.now() - start) / 1000);
+      wait.querySelector("span").textContent = `Готовлю видео для просмотра (только в первый раз)… ${sec} с`;
+      await sleep(2500);
+      continue;
+    }
+    wait.querySelector(".video-wait-text").replaceChildren(el("span", {}, "Видео не удалось открыть."), " ", el("a", { href: it.download, class: "primary btn" }, "Скачать оригинал"));
+    return;
+  }
+  const v = el("video", { src: it.view, controls: true, autoplay: true, playsinline: true, preload: "auto" });
+  v.addEventListener("ended", () => { if (slideOn) step(1); });
+  v.addEventListener("error", () => { wait.hidden = false; wait.querySelector(".video-wait-text").replaceChildren(el("span", {}, "Видео не воспроизводится."), " ", el("a", { href: it.download, class: "primary btn" }, "Скачать оригинал")); v.remove(); });
+  wait.hidden = true;
+  body.append(v);
+}
+
 async function step(d) {
   const n = vIndex + d;
   if (n < 0) return;

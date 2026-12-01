@@ -162,5 +162,44 @@ def cached(cache_dir: Path, key: str, src: Path, variant: str) -> Path | None:
     return dst if ok else None
 
 
+# ---- лёгкая копия видео для просмотра (720p H.264 + AAC, faststart) ----
+VIDEO_PREVIEW = "v720"
+
+
+def video_preview_path(cache_dir: Path, key: str, src: Path) -> Path | None:
+    try:
+        st = src.stat()
+    except OSError:
+        return None
+    return cache_dir / VIDEO_PREVIEW / key[:2] / f"{key}_{int(st.st_mtime)}_{st.st_size}.mp4"
+
+
+def make_video_preview(src: Path, dst: Path) -> bool:
+    """Перекодирует видео так, чтобы оно играло в любом браузере и быстро грузилось через интернет."""
+    ff = find_ffmpeg()
+    if not ff:
+        return False
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dst.with_suffix(".tmp.mp4")
+    # длинная сторона — не больше 1280 px, ориентация (поворот с телефона) учитывается ffmpeg автоматически
+    vf = "scale='if(gt(iw,ih),min(1280,iw),-2)':'if(gt(iw,ih),-2,min(1280,ih))'"
+    cmd = [ff, "-y", "-loglevel", "error", "-i", str(src), "-map", "0:v:0", "-map", "0:a:0?", "-vf", vf,
+           "-c:v", "libx264", "-preset", "veryfast", "-crf", "26", "-maxrate", "2500k", "-bufsize", "5000k",
+           "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k", "-ac", "2", "-movflags", "+faststart", str(tmp)]
+    try:
+        subprocess.run(cmd, timeout=3600, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        os.replace(tmp, dst)
+        return True
+    except Exception as e:
+        log.warning("Не удалось подготовить видео %s: %s", src, e)
+        tmp.unlink(missing_ok=True)
+        try:
+            dst.with_suffix(".fail").touch()
+        except OSError:
+            pass
+        return False
+
+
 def now_ms() -> int:
     return int(time.time() * 1000)
