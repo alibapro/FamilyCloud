@@ -184,3 +184,7 @@ select { font: inherit; padding: 9px 12px; border: 1px solid var(--line); border
 .grow { flex: 1; min-width: 0; }
 @media (max-width: 720px) { .theme-grid { grid-template-columns: 1fr 1fr; gap: 8px; } .selbar { bottom: 8px; padding: 8px; } .selbar button { padding: 7px 10px; font-size: 13px; } }
 .viewer-bar .chip { flex: 0 0 auto; }
+
+/* ---- внутри приложения: выход и загрузка — в самом приложении ---- */
+.in-app #logout, .in-app .tab[data-tab="upload"], .in-app .tab[data-tab="folders"], .in-app .tab[data-tab="links"] { display: none; }
+.in-app .top { padding: 6px 10px; } .in-app .brand { display: none; }

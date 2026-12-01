@@ -961,7 +961,7 @@ async function startGuest(token) {
 function init() {
   setupUpload(); setupAlbum(); setupWheel(); setupViewer(); setupPlaylists(); setupReels(); setupFolders(); setupLinks();
   for (const b of document.querySelectorAll(".tab")) b.addEventListener("click", () => selectTab(b.dataset.tab));
-  $("logout").addEventListener("click", async () => { try { await api("POST", "/api/auth/logout"); } catch (_) {} logoutLocal(); });
+  $("logout").addEventListener("click", async () => { if (document.body.classList.contains("in-app")) return; try { await api("POST", "/api/auth/logout"); } catch (_) {} logoutLocal(); });
   $("login-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     const fd = new FormData(e.target);
@@ -974,6 +974,15 @@ function init() {
       startUser();
     } catch (err) { $("login-error").textContent = err.message; }
   });
+
+  // Режим приложения FamilyCloud: приложение открывает /#app=<токен устройства>
+  if (location.hash.startsWith("#app=")) {
+    const t = decodeURIComponent(location.hash.slice(5).split("&")[0]);
+    sessionStorage.setItem("fc_token", t);
+    sessionStorage.setItem("fc_app", "1");
+    history.replaceState(null, "", "/#album");
+  }
+  if (sessionStorage.getItem("fc_app")) document.body.classList.add("in-app");
 
   if (location.pathname === "/u") {
     const token = location.hash.slice(1);

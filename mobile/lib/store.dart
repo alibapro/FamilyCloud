@@ -49,6 +49,16 @@ class LocalState {
   int lastCleanupMs = 0;
   int cutoffDays = 30;
   bool biometric = false;
+  // настройки выгрузки
+  bool autoBackup = true;
+  bool wifiOnly = true;
+  bool chargingOnly = false;
+  bool includeVideos = true;
+  bool reminders = true;
+  List<String>? albums; // null = все фото телефона; иначе id выбранных альбомов
+  int lastSyncMs = 0;
+  int lastSyncCount = 0;
+  bool onboarded = false;
 
   static Future<File> _file() async {
     final dir = await getApplicationSupportDirectory();
@@ -64,6 +74,15 @@ class LocalState {
         st.lastCleanupMs = (j['lastCleanupMs'] as num?)?.toInt() ?? 0;
         st.cutoffDays = (j['cutoffDays'] as num?)?.toInt() ?? 30;
         st.biometric = j['biometric'] == true;
+        st.autoBackup = j['autoBackup'] != false;
+        st.wifiOnly = j['wifiOnly'] != false;
+        st.chargingOnly = j['chargingOnly'] == true;
+        st.includeVideos = j['includeVideos'] != false;
+        st.reminders = j['reminders'] != false;
+        st.albums = (j['albums'] as List?)?.map((e) => e.toString()).toList();
+        st.lastSyncMs = (j['lastSyncMs'] as num?)?.toInt() ?? 0;
+        st.lastSyncCount = (j['lastSyncCount'] as num?)?.toInt() ?? 0;
+        st.onboarded = j['onboarded'] == true;
         final u = (j['uploaded'] as Map<String, dynamic>?) ?? {};
         st.uploaded = u.map((k, v) => MapEntry(k, AssetRecord.fromJson(v as Map<String, dynamic>)));
       }
@@ -81,6 +100,15 @@ class LocalState {
       'lastCleanupMs': lastCleanupMs,
       'cutoffDays': cutoffDays,
       'biometric': biometric,
+      'autoBackup': autoBackup,
+      'wifiOnly': wifiOnly,
+      'chargingOnly': chargingOnly,
+      'includeVideos': includeVideos,
+      'reminders': reminders,
+      'albums': albums,
+      'lastSyncMs': lastSyncMs,
+      'lastSyncCount': lastSyncCount,
+      'onboarded': onboarded,
       'uploaded': uploaded.map((k, v) => MapEntry(k, v.toJson())),
     }), flush: true);
     await tmp.rename(f.path);

@@ -16,6 +16,22 @@ class CleanupPlan {
   CleanupPlan(this.assets, this.bytes, this.skippedNotOnServer);
 }
 
+class SyncProgress {
+  final int done;
+  final int total;
+  final String name;
+  final double fileFraction;
+  const SyncProgress(this.done, this.total, this.name, this.fileFraction);
+  double get overall => total == 0 ? 1 : (done + fileFraction) / total;
+}
+
+class BackupStats {
+  final int onPhone;
+  final int uploaded;
+  int get pending => onPhone - uploaded;
+  const BackupStats(this.onPhone, this.uploaded);
+}
+
 class SyncEngine {
   static const int chunkSize = 8 * 1024 * 1024;
   static bool _running = false;
@@ -36,16 +52,45 @@ class SyncEngine {
 
   static int _mod(AssetEntity a) => a.modifiedDateTime.millisecondsSinceEpoch;
 
+  RequestType get _type => st.includeVideos ? RequestType.common : RequestType.image;
+
+  /// Альбомы телефона (Камера, WhatsApp, Скриншоты…) — для выбора, что выгружать.
+  static Future<List<AssetPathEntity>> phoneAlbums() async {
+    final list = await PhotoManager.getAssetPathList(type: RequestType.common);
+    return list.where((p) => !p.isAll).toList();
+  }
+
+  /// Все фото/видео, которые нужно выгружать (с учётом выбранных альбомов и настройки «видео»).
   Future<List<AssetEntity>> _allAssets() async {
-    final paths = await PhotoManager.getAssetPathList(type: RequestType.common, onlyAll: true);
-    if (paths.isEmpty) return [];
-    final all = paths.first;
-    final n = await all.assetCountAsync;
+    List<AssetPathEntity> paths;
+    if (st.albums == null) {
+      paths = await PhotoManager.getAssetPathList(type: _type, onlyAll: true);
+    } else {
+      final all = await PhotoManager.getAssetPathList(type: _type);
+      paths = all.where((p) => !p.isAll && st.albums!.contains(p.id)).toList();
+    }
+    final seen = <String>{};
     final out = <AssetEntity>[];
-    for (var i = 0; i < n; i += 500) {
-      out.addAll(await all.getAssetListRange(start: i, end: min(i + 500, n)));
+    for (final path in paths) {
+      final n = await path.assetCountAsync;
+      for (var i = 0; i < n; i += 500) {
+        for (final a in await path.getAssetListRange(start: i, end: min(i + 500, n))) {
+          if (seen.add(a.id)) out.add(a);
+        }
+      }
     }
     return out;
+  }
+
+  /// Сколько файлов на телефоне и сколько из них уже на сервере.
+  Future<BackupStats> stats() async {
+    final assets = await _allAssets();
+    var up = 0;
+    for (final a in assets) {
+      final r = st.uploaded[a.id];
+      if (r != null && r.mod == _mod(a)) up++;
+    }
+    return BackupStats(assets.length, up);
   }
 
   Future<T> _retry<T>(Future<T> Function() fn, {int attempts = 5}) async {
@@ -64,7 +109,7 @@ class SyncEngine {
   }
 
   /// Загружает все новые/изменённые фото и видео. Возвращает число загруженных.
-  Future<int> sync({void Function(String status)? onStatus}) async {
+  Future<int> sync({void Function(String status)? onStatus, void Function(SyncProgress p)? onProgress, bool Function()? cancelled}) async {
     if (_running) return 0;
     _running = true;
     var count = 0;
@@ -75,6 +120,7 @@ class SyncEngine {
         return r == null || r.mod != _mod(a);
       }).toList();
       for (var i = 0; i < todo.length; i++) {
+        if (cancelled?.call() == true) break;
         final a = todo[i];
         final file = await a.originFile;
         if (file == null) continue;
@@ -82,13 +128,18 @@ class SyncEngine {
         final title = await a.titleAsync;
         final name = title.isEmpty ? '${a.id.replaceAll('/', '_')}.bin' : title;
         onStatus?.call('Загрузка ${i + 1} из ${todo.length}: $name');
+        onProgress?.call(SyncProgress(i, todo.length, name, 0));
         final sha = await sha256OfFile(file);
-        await _uploadFile(file, name, size, sha, a.createDateTime.millisecondsSinceEpoch);
+        await _uploadFile(file, name, size, sha, a.createDateTime.millisecondsSinceEpoch,
+            onBytes: (f) => onProgress?.call(SyncProgress(i, todo.length, name, f)));
         st.uploaded[a.id] = AssetRecord(sha, _mod(a), size);
         count++;
         if (count % 10 == 0) await st.save();
       }
       onStatus?.call('Готово. Загружено новых файлов: $count');
+      onProgress?.call(SyncProgress(todo.length, todo.length, '', 0));
+      st.lastSyncMs = DateTime.now().millisecondsSinceEpoch;
+      st.lastSyncCount = count;
     } finally {
       await st.save();
       _running = false;
@@ -96,7 +147,7 @@ class SyncEngine {
     return count;
   }
 
-  Future<void> _uploadFile(File f, String name, int size, String sha, int takenAt) async {
+  Future<void> _uploadFile(File f, String name, int size, String sha, int takenAt, {void Function(double)? onBytes}) async {
     final init = await _retry(() => api.initUpload(name, size, sha, takenAt));
     if (init['status'] == 'exists') return;
     final id = init['upload_id'] as String;
@@ -110,6 +161,7 @@ class SyncEngine {
           final data = await raf.read(min(chunkSize, size - offset));
           final from = offset;
           offset = await _retry(() => api.putChunk(id, from, data));
+          if (size > 0) onBytes?.call(offset / size);
         }
       } finally {
         await raf.close();

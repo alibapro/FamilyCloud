@@ -52,8 +52,8 @@ void callbackDispatcher() {
       final perm = await PhotoManager.requestPermissionExtend();
       if (!perm.hasAccess) return true;
       final st = await LocalState.load();
-      await SyncEngine(Api(creds.url, token: creds.token), st).sync();
-      if (st.cleanupDue) await showCleanupReminder();
+      if (st.autoBackup) await SyncEngine(Api(creds.url, token: creds.token), st).sync();
+      if (st.reminders && st.cleanupDue) await showCleanupReminder();
       return true;
     } catch (_) {
       return false; // система повторит позже
@@ -61,14 +61,18 @@ void callbackDispatcher() {
   });
 }
 
-Future<void> registerBackground() async {
+/// Регистрирует фоновую выгрузку с учётом настроек (Wi-Fi, зарядка).
+Future<void> registerBackground([LocalState? st]) async {
+  st ??= await LocalState.load();
   await Workmanager().initialize(callbackDispatcher);
+  await Workmanager().cancelByUniqueName(syncTask);
   await Workmanager().registerPeriodicTask(
     syncTask,
     syncTask,
     frequency: const Duration(hours: 6),
     constraints: Constraints(
-      networkType: NetworkType.unmetered, // только Wi-Fi
+      networkType: st.wifiOnly ? NetworkType.unmetered : NetworkType.connected,
+      requiresCharging: st.chargingOnly,
       requiresBatteryNotLow: true,
     ),
   );
