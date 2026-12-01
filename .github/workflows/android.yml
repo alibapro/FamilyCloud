@@ -50,9 +50,24 @@ jobs:
 
       - name: Сборка APK
         working-directory: build_app
+        shell: bash
         run: |
-          flutter pub get
-          flutter build apk --release
+          set -o pipefail
+          flutter pub get 2>&1 | tee ../build.log
+          flutter analyze --no-fatal-infos --no-fatal-warnings 2>&1 | tee ../analyze.log || true
+          flutter build apk --release 2>&1 | tee -a ../build.log
+
+      # При ошибке лог сборки кладётся в ветку buildlog — его можно прочитать без входа в Actions
+      - name: Лог ошибки в ветку buildlog
+        if: failure()
+        shell: bash
+        run: |
+          mkdir -p logout && cp build.log analyze.log logout/ 2>/dev/null || true
+          cd logout
+          git init -q && git checkout -q -b buildlog
+          git add -A
+          git -c user.name="github-actions" -c user.email="actions@github.com" commit -q -m "Лог ошибки ${{ github.sha }}"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" buildlog
 
       - uses: actions/upload-artifact@v4
         with:
