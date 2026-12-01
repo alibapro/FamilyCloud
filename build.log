@@ -1,0 +1,227 @@
+Resolving dependencies...
+Downloading packages...
++ args 2.7.0
++ code_assets 2.2.0
++ convert 3.1.2
++ crypto 3.0.8
++ dbus 0.7.15 (0.8.1 available)
++ ffi 2.2.0
++ flutter_local_notifications 17.2.4 (23.0.4 available)
++ flutter_local_notifications_linux 4.0.1 (9.0.0 available)
++ flutter_local_notifications_platform_interface 7.2.0 (13.0.0 available)
++ flutter_plugin_android_lifecycle 2.0.35
++ flutter_secure_storage 9.2.4 (11.2.0 available)
++ flutter_secure_storage_linux 1.2.3 (3.0.3 available)
++ flutter_secure_storage_macos 3.1.3 (4.0.0 available)
++ flutter_secure_storage_platform_interface 1.1.2 (2.1.1 available)
++ flutter_secure_storage_web 1.2.1 (2.1.1 available)
++ flutter_secure_storage_windows 3.1.2 (4.2.2 available)
++ flutter_web_plugins 0.0.0 from sdk flutter
++ hooks 2.2.0
++ http 1.6.0
++ http_parser 4.1.2
++ jni 1.2.1
++ jni_flutter 1.1.0
++ jni_util 1.0.0
++ js 0.6.7 (0.7.2 available)
++ local_auth 2.3.0 (3.0.2 available)
++ local_auth_android 1.0.56 (2.3.1 available)
++ local_auth_darwin 1.6.1 (2.0.5 available)
++ local_auth_platform_interface 1.1.0
++ local_auth_windows 1.0.11 (2.0.2 available)
++ logging 1.3.0
+  material_color_utilities 0.13.0 (0.13.1 available)
++ objective_c 9.6.4
++ package_config 3.0.0
++ path_provider 2.1.6
++ path_provider_android 2.3.1
++ path_provider_foundation 2.6.0
++ path_provider_linux 2.2.2
++ path_provider_platform_interface 2.1.3
++ path_provider_windows 2.3.0
++ petitparser 7.1.0
++ photo_manager 3.12.0
++ platform 3.2.0
++ plugin_platform_interface 2.1.8
++ pub_semver 2.2.1
++ record_use 1.1.1
++ timezone 0.9.4 (0.11.2 available)
++ typed_data 1.4.0
++ url_launcher 6.3.3
++ url_launcher_android 6.3.35
++ url_launcher_ios 6.4.2
++ url_launcher_linux 3.2.3
++ url_launcher_macos 3.2.6
++ url_launcher_platform_interface 2.3.2
++ url_launcher_web 2.4.3
++ url_launcher_windows 3.1.6
+  vector_math 2.4.3 (2.4.4 available)
++ web 1.1.2
++ webview_flutter 4.14.1
++ webview_flutter_android 4.14.1
++ webview_flutter_platform_interface 2.15.1
++ webview_flutter_wkwebview 3.27.2
++ win32 5.15.0 (6.4.0 available)
++ workmanager 0.8.0 (0.10.10 available)
++ workmanager_android 0.8.0 (0.10.9 available)
++ workmanager_apple 0.8.0 (0.9.11 available)
++ workmanager_platform_interface 0.8.0 (0.10.5 available)
++ xdg_directories 1.1.0
++ xml 7.1.0
++ yaml 3.1.4
+These packages are no longer being depended on:
+- boolean_selector 2.1.2
+- cupertino_icons 1.0.9
+- cupertino_ui 1.1.7
+- fake_async 1.3.3
+- flutter_lints 6.0.0
+- flutter_localizations 0.0.0 from sdk flutter
+- flutter_test 0.0.0 from sdk flutter
+- leak_tracker 11.0.2
+- leak_tracker_flutter_testing 3.0.10
+- leak_tracker_testing 3.0.2
+- lints 6.1.0
+- matcher 0.12.20
+- material_ui 1.12.0
+- stack_trace 1.12.2
+- stream_channel 2.1.4
+- test_api 0.7.14
+- vm_service 15.4.0
+Changed 84 dependencies!
+23 packages have newer versions incompatible with dependency constraints.
+Try `flutter pub outdated` for more information.
+Running Gradle task 'assembleRelease'...                        
+Loading package information...                                                  
+Loading local repository...                                                     
+[                                       ] 3% Loading local repository...        
+[                                       ] 3% Fetch remote repository...         
+[=                                      ] 3% Fetch remote repository...         
+[=                                      ] 4% Fetch remote repository...         
+[=                                      ] 5% Fetch remote repository...         
+[==                                     ] 5% Fetch remote repository...         
+[==                                     ] 6% Fetch remote repository...         
+[==                                     ] 7% Fetch remote repository...         
+[==                                     ] 7% Computing updates...               
+[===                                    ] 8% Computing updates...               
+[===                                    ] 10% Computing updates...              
+[===                                    ] 10% Installing NDK (Side by side) 28.2
+[===                                    ] 10% Downloading android-ndk-r28c-linux
+[====                                   ] 10% Downloading android-ndk-r28c-linux
+[====                                   ] 11% Downloading android-ndk-r28c-linux
+[====                                   ] 12% Downloading android-ndk-r28c-linux
+[=====                                  ] 13% Downloading android-ndk-r28c-linux
+[=====                                  ] 14% Downloading android-ndk-r28c-linux
+[=====                                  ] 15% Downloading android-ndk-r28c-linux
+[======                                 ] 15% Downloading android-ndk-r28c-linux
+[======                                 ] 16% Downloading android-ndk-r28c-linux
+[======                                 ] 17% Downloading android-ndk-r28c-linux
+[=======                                ] 18% Downloading android-ndk-r28c-linux
+[=======                                ] 19% Downloading android-ndk-r28c-linux
+[=======                                ] 20% Downloading android-ndk-r28c-linux
+[========                               ] 20% Downloading android-ndk-r28c-linux
+[========                               ] 21% Downloading android-ndk-r28c-linux
+[========                               ] 22% Downloading android-ndk-r28c-linux
+[=========                              ] 23% Downloading android-ndk-r28c-linux
+[=========                              ] 24% Downloading android-ndk-r28c-linux
+[=========                              ] 25% Downloading android-ndk-r28c-linux
+[==========                             ] 25% Downloading android-ndk-r28c-linux
+[==========                             ] 26% Downloading android-ndk-r28c-linux
+[==========                             ] 27% Downloading android-ndk-r28c-linux
+[===========                            ] 28% Downloading android-ndk-r28c-linux
+[===========                            ] 29% Downloading android-ndk-r28c-linux
+[===========                            ] 30% Downloading android-ndk-r28c-linux
+[============                           ] 30% Downloading android-ndk-r28c-linux
+[============                           ] 31% Downloading android-ndk-r28c-linux
+[============                           ] 32% Downloading android-ndk-r28c-linux
+[============                           ] 33% Downloading android-ndk-r28c-linux
+[============                           ] 33% Unzipping...                      
+[============                           ] 33% Unzipping... android-ndk-r28c/    
+[============                           ] 33% Unzipping... android-ndk-r28c/READ
+[=============                          ] 33% Unzipping... android-ndk-r28c/READ
+[=============                          ] 33% Unzipping... android-ndk-r28c/meta
+[=============                          ] 33% Unzipping... android-ndk-r28c/shad
+[=============                          ] 33% Unzipping... android-ndk-r28c/ndk-
+[=============                          ] 33% Unzipping... android-ndk-r28c/wrap
+[=============                          ] 33% Unzipping... android-ndk-r28c/ndk-
+[=============                          ] 33% Unzipping... android-ndk-r28c/tool
+[=============                          ] 34% Unzipping... android-ndk-r28c/tool
+[=============                          ] 35% Unzipping... android-ndk-r28c/tool
+[==============                         ] 35% Unzipping... android-ndk-r28c/tool
+[==============                         ] 36% Unzipping... android-ndk-r28c/tool
+[==============                         ] 37% Unzipping... android-ndk-r28c/tool
+[===============                        ] 38% Unzipping... android-ndk-r28c/tool
+[===============                        ] 39% Unzipping... android-ndk-r28c/tool
+[===============                        ] 40% Unzipping... android-ndk-r28c/tool
+[================                       ] 40% Unzipping... android-ndk-r28c/tool
+[================                       ] 41% Unzipping... android-ndk-r28c/tool
+[================                       ] 42% Unzipping... android-ndk-r28c/tool
+[=================                      ] 43% Unzipping... android-ndk-r28c/tool
+[=================                      ] 44% Unzipping... android-ndk-r28c/tool
+[=================                      ] 45% Unzipping... android-ndk-r28c/tool
+[==================                     ] 45% Unzipping... android-ndk-r28c/tool
+[==================                     ] 46% Unzipping... android-ndk-r28c/tool
+[==================                     ] 47% Unzipping... android-ndk-r28c/tool
+[===================                    ] 48% Unzipping... android-ndk-r28c/tool
+[===================                    ] 49% Unzipping... android-ndk-r28c/tool
+[===================                    ] 50% Unzipping... android-ndk-r28c/tool
+[====================                   ] 50% Unzipping... android-ndk-r28c/tool
+[====================                   ] 51% Unzipping... android-ndk-r28c/tool
+[====================                   ] 52% Unzipping... android-ndk-r28c/tool
+[=====================                  ] 53% Unzipping... android-ndk-r28c/tool
+[=====================                  ] 54% Unzipping... android-ndk-r28c/tool
+[=====================                  ] 54% Unzipping... android-ndk-r28c/buil
+[=====================                  ] 54% Unzipping... android-ndk-r28c/sour
+[=====================                  ] 54% Unzipping... android-ndk-r28c/NOTI
+[=====================                  ] 54% Unzipping... android-ndk-r28c/ndk-
+[=====================                  ] 54% Unzipping... android-ndk-r28c/NOTI
+[=====================                  ] 54% Unzipping... android-ndk-r28c/pyth
+[=====================                  ] 54% Unzipping... android-ndk-r28c/preb
+[=====================                  ] 54% Unzipping... android-ndk-r28c/ndk-
+[=====================                  ] 54% Unzipping... android-ndk-r28c/sour
+[=====================                  ] 54% Unzipping... android-ndk-r28c/simp
+[=====================                  ] 55% Unzipping... android-ndk-r28c/simp
+[=====================                  ] 55% Unzipping... android-ndk-r28c/CHAN
+[=======================================] 100% Unzipping... android-ndk-r28c/CHA
+
+WARNING: Your app uses the following plugins that apply Kotlin Gradle Plugin (KGP): photo_manager, workmanager_android
+Future versions of Flutter will fail to build if your app uses plugins that apply KGP.
+
+Please check the changelogs of these plugins and upgrade to a version that supports Built-in Kotlin.
+If no such version exists, report the issue to the plugin. If necessary, here is a guide on filing
+an issue against a plugin: https://docs.flutter.dev/release/breaking-changes/migrate-to-built-in-kotlin/for-app-developers#report-incompatible-kotlin-gradle-plugin-usage-to-plugin-authors
+
+If you are a plugin author, please migrate your plugin to Built-in Kotlin using this guide: https://docs.flutter.dev/release/breaking-changes/migrate-to-built-in-kotlin/for-plugin-authors
+Font asset "MaterialIcons-Regular.otf" was tree-shaken, reducing it from 1645184 to 6660 bytes (99.6% reduction). Tree-shaking can be disabled by providing the --no-tree-shake-icons flag when building your app.
+Caught exception: Already watching path: /home/runner/work/FamilyCloud/FamilyCloud/build_app/android
+
+FAILURE: Build failed with an exception.
+
+* What went wrong:
+Execution failed for task ':webview_flutter_android:lintVitalAnalyzeRelease' (registered by plugin 'com.android.internal.library').
+> A failure occurred while executing com.android.build.gradle.internal.lint.AndroidLintWorkAction
+   > Unexpected failure during lint analysis (this is a bug in lint or one of the libraries it depends on)
+
+     Message: Unexpected failure during lint analysis (this is a bug in lint or one of the libraries it depends on)
+
+     Message: Unexpected failure during lint analysis of AndroidWebkitLibrary.g.kt (this is a bug in lint or one of the libraries it depends on)
+
+     Message: 'java.lang.Object java.util.List.removeLast()'
+     Stack: \\\`NoSuchMethodError:JavaDocParser.parseDataItem(JavaDocParser.kt:117)←JavaDocParser.parseDocCommentText(JavaDocParser.kt:66)←JavaDocElementType$DocCommentElementType.lambda$new$0(JavaDocElementType.java:167)←JavaParserUtil.lambda$parseFragment$9(JavaParserUtil.java:409)←ParsingUtil.parseFragment(ParsingUtil.kt:18)←JavaParserUtil.parseFragment(JavaParserUtil.java:408)←JavaParserUtil.parseFragmentWithHighestLanguageLevel(JavaParserUtil.java:379)←JavaDocElementType$DocCommentElementType.parseContents(JavaDocElementType.java:172)←LazyParseableElement.lambda$ensureParsed$2(LazyParseableElement.java:183)←DebugUtil.performPsiModification(DebugUtil.java:589)←LazyParseableElement.ensureParsed(LazyParseableElement.java:182)←LazyParseableElement.getFirstChildNode(LazyParseableElement.java:234)←PsiDocCommentImpl.findTagByName(PsiDocCommentImpl.java:86)←PsiImplUtil.isDeprecatedByDocTag(PsiImplUtil.java:614)←JavaStubImplUtil.isMemberDeprecated(JavaStubImplUtil.java:40)←PsiClassImpl.isDeprecated(PsiClassImpl.java:420)←JavaClassifierImpl.isDeprecatedInJavaDoc(JavaClassifierImpl.java:65)←FirLazyJavaAnnotationList.lazyFirAnnotations$lambda$0(FirJavaAnnotationList.kt:48)←SafePublicationLazyImpl.getValue(LazyJVM.kt:125)←FirLazyJavaAnnotationList.getFirAnnotations(FirJavaAnnotationList.kt:52)←FirLazyJavaAnnotationList.iterator(FirJavaAnnotationList.kt:61)←FirSignatureEnhancement.getPurelyImplementedSupertype(SignatureEnhancement.kt:1342)←FirSignatureEnhancement.enhanceSuperTypes(SignatureEnhancement.kt:793)←FirJavaClass.superTypeRefs_delegate$lambda$0(FirJavaClass.kt:133)←SynchronizedLazyImpl.getValue(LazyJVM.kt:86)←FirJavaClass.getSuperTypeRefs(FirJavaClass.kt:115)←FirDeclarationUtilKt.getSuperConeTypes(FirDeclarationUtil.kt:33)←SupertypeSupplier$Default.forClass(SupertypeUtils.kt:46)←SupertypeUtilsKt.collectSuperTypes(SupertypeUtils.kt:427)←SupertypeUtilsKt.getSuperTypes(SupertypeUtils.kt:373)←SupertypeUtilsKt.getSuperTypes$default(SupertypeUtils.kt:365)←DeclarationUtilsKt.getComplementarySymbols(declarationUtils.kt:217)←FirDataFlowAnalyzer.addTypeOperatorStatements(FirDataFlowAnalyzer.kt:565)←FirDataFlowAnalyzer.exitTypeOperatorCall$lambda$0(FirDataFlowAnalyzer.kt:557)←FirDataFlowAnalyzer.buildDefaultFlow(FirDataFlowAnalyzer.kt:1702)←FirDataFlowAnalyzer.mergeIncomingFlow(FirDataFlowAnalyzer.kt:1748)←FirDataFlowAnalyzer.exitTypeOperatorCall(FirDataFlowAnalyzer.kt:555)←FirExpressionsResolveTransformer.transformTypeOperatorCall(FirExpressionsResolveTransformer.kt:1184)←FirAbstractBodyResolveTransformerDispatcher.transformTypeOperatorCall(FirAbstractBodyResolveTransformerDispatcher.kt:254)←FirAbstractBodyResolveTransformerDispatcher.transformTypeOperatorCall(FirAbstractBodyResolveTransformerDispatcher.kt:27)←FirTypeOperatorCall.transform(FirTypeOperatorCall.kt:36)←FirRegularWhenBranch.transformCondition(FirRegularWhenBranch.kt:41)←FirRegularWhenBranch.transformCondition(FirRegularWhenBranch.kt:20)←FirControlFlowStatementsResolveTransformer.transformWhenBranch(FirControlFlowStatementsResolveTransformer.kt:125)←FirAbstractBodyResolveTransformerDispatcher.transformWhenBranch(FirAbstractBodyResolveTransformerDispatcher.kt:697)←FirAbstractBodyResolveTransformerDispatcher.transformWhenBranch(FirAbstractBodyResolveTransformerDispatcher.kt:27)←FirWhenBranch.transform(FirWhenBranch.kt:31)←FirTransformerUtilKt.transformInplace(FirTransformerUtil.kt:20)←FirWhenExpressionImpl.transformBranches(FirWhenExpressionImpl.kt:68)←FirWhenExpressionImpl.transformBranches(FirWhenExpressionImpl.kt:24)←FirControlFlowStatementsResolveTransformer.transformWhenExpression$lambda$1(FirControlFlowStatementsResolveTransformer.kt:68)←BodyResolveContext.withWhenExpression(BodyResolveContext.kt:1132)←FirControlFlowStatementsResolveTransformer.transformWhenExpression(FirControlFlowStatementsResolveTransformer.kt:59)←FirAbstractBodyResolveTransformerDispatcher.transformWhenExpression(FirAbstractBodyResolveTransformerDispatcher.kt:688)←FirAbstractBodyResolveTransformerDispatcher.transformWhenExpression(FirAbstractBodyResolveTransformerDispatcher.kt:27)←FirWhenExpression.transform(FirWhenExpression.kt:38)←FirPartialBodyExpressionResolveTransformer.transformStatementsPartially(LLFirBodyLazyResolver.kt:447)←FirPartialBodyExpressionResolveTransformer.transformPartially(LLFirBodyLazyResolver.kt:289)←FirPartialBodyExpressionResolveTransformer.transformBlock(LLFirBodyLazyResolver.kt:197)←FirAbstractBodyResolveTransformerDispatcher.transformBlock(FirAbstractBodyResolveTransformerDispatcher.kt:227)←FirAbstractBodyResolveTransformerDispatcher.transformBlock(FirAbstractBodyResolveTransformerDispatcher.kt:27)←FirBlock.transform(FirBlock.kt:33)←FirPartialBodyResolveTransformer.transformElement(FirPartialBodyResolveTransformer.kt:36)←FirPartialBodyResolveTransformer.transformElement(FirPartialBodyResolveTransformer.kt:13)←FirTransformer.transformBlock(FirTransformer.kt:183)←FirBlock.transform(FirBlock.kt:33)←FirNamedFunctionImpl.transformBody(FirNamedFunctionImpl.kt:117)←FirNamedFunctionImpl.transformBody(FirNamedFunctionImpl.kt:32)←FirPartialBodyDeclarationResolveTransformer.transformFunctionContent(LLFirBodyLazyResolver.kt:112)←FirDeclarationsResolveTransformer.transformFunctionWithGivenSignature(FirDeclarationsResolveTransformer.kt:1049)←FirDeclarationsResolveTransformer.access$transformFunctionWithGivenSignature(FirDeclarationsResolveTransformer.kt:69)←FirDeclarationsResolveTransformer.transformNamedFunction$lambda$0$0$0(FirDeclarationsResolveTransformer.kt:1041)←BodyResolveContext.withParameters(BodyResolveContext.kt:1533)←BodyResolveContext.forFunctionBody(BodyResolveContext.kt:856)←FirDeclarationsResolveTransformer.transformNamedFunction(FirDeclarationsResolveTransformer.kt:1039)←FirAbstractBodyResolveTransformerDispatcher.transformNamedFunction(FirAbstractBodyResolveTransformerDispatcher.kt:579)←FirAbstractBodyResolveTransformerDispatcher.transformNamedFunction(FirAbstractBodyResolveTransformerDispatcher.kt:27)←FirNamedFunction.transform(FirNamedFunction.kt:75)←FirTransformerUtilKt.transformSingle(FirTransformerUtil.kt:13)←LLFirAbstractBodyTargetResolver.rawResolve(LLFirAbstractBodyTargetResolver.kt:70)←LLFirBodyTargetResolver.rawResolve(LLFirBodyLazyResolver.kt:843)←LLFirAbstractBodyTargetResolver.resolve(LLFirAbstractBodyTargetResolver.kt:65)←LLFirBodyTargetResolver.doLazyResolveUnderLock(LLFirBodyLazyResolver.kt:827)←LLFirTargetResolver.performResolve(LLFirTargetResolver.kt:309)←LLFirTargetResolver.performAction(LLFirTargetResolver.kt:272)←LLFirPartialBodyResolveTarget.visitTargetElement(LLFirPartialBodyResolveTarget.kt:23)←LLFirResolveTarget.goToTarget(LLFirResolveTarget.kt:83)←LLFirResolveTarget.goToTarget$lambda$0(LLFirResolveTarget.kt:74)←LLFirAbstractBodyTargetResolver.withContainingRegularClass$lambda$0$0(LLFirAbstractBodyTargetResolver.kt:56)←FirDeclarationsResolveTransformer.forRegularClassBody$lambda$0(FirDeclarationsResolveTransformer.kt:977)←BodyResolveContext.forRegularClassBody$lambda$0$0(BodyResolveContext.kt:1957)←BodyResolveContext.withScopesForClass(BodyResolveContext.kt:681)←BodyResolveContext.forRegularClassBody(BodyResolveContext.kt:506)←FirDeclarationsResolveTransformer.forRegularClassBody(FirDeclarationsResolveTransformer.kt:976)←LLFirAbstractBodyTargetResolver.withContainingRegularClass(LLFirAbstractBodyTargetResolver.kt:55)←LLFirTargetResolver.withRegularClass(LLFirTargetResolver.kt:234)←LLFirResolveTarget.goToTarget(LLFirResolveTarget.kt:74)←LLFirResolveTarget.goToTarget$lambda$2(LLFirResolveTarget.kt:76)←LLFirAbstractBodyTargetResolver.withContainingFile$lambda$0(LLFirAbstractBodyTargetResolver.kt:39)←FirDeclarationsResolveTransformer.withFile(FirDeclarationsResolveTransformer.kt:953)\\\`
+
+     You can run with --stacktrace or set environment variable \\\`LINT_PRINT_STACKTRACE=true\\\` to dump a full stacktrace to stdout.
+     Stack: \`RuntimeException:LintDriver$Companion.handleDetectorError(LintDriver.kt:3603)←LintDriver$Companion.handleDetectorError$default(LintDriver.kt:3468)←LintDriver$Companion.handleDetectorError(LintDriver.kt:3464)←UElementVisitor.visitFile(UElementVisitor.kt:233)←LintDriver$visitUastDetectors$1.run(LintDriver.kt:2032)←LintClient.runReadAction(LintClient.kt:1655)←LintCliClient.runReadAction(LintCliClient.kt:231)←LintDriver$LintClientWrapper.runReadAction(LintDriver.kt:2694)←LintDriver.visitUastDetectors(LintDriver.kt:2030)←LintDriver.visitUast(LintDriver.kt:1977)←LintDriver.runFileDetectors(LintDriver.kt:1234)←LintDriver.checkProject(LintDriver.kt:1041)←LintDriver.checkProjectRoot(LintDriver.kt:607)←LintDriver.access$checkProjectRoot(LintDriver.kt:179)←LintDriver$analyzeOnly$1.invoke(LintDriver.kt:434)←LintDriver$analyzeOnly$1.invoke(LintDriver.kt:431)←LintDriver.doAnalyze(LintDriver.kt:490)←LintDriver.analyzeOnly(LintDriver.kt:431)←LintCliClient$analyzeOnly$1.invoke(LintCliClient.kt:265)←LintCliClient$analyzeOnly$1.invoke(LintCliClient.kt:262)←LintCliClient.run(LintCliClient.kt:311)←LintCliClient.analyzeOnly(LintCliClient.kt:262)←Main.run(Main.java:1786)←Main.run(Main.java:287)←NativeMethodAccessorImpl.invoke0(NativeMethodAccessorImpl.java:-2)←NativeMethodAccessorImpl.invoke(NativeMethodAccessorImpl.java:77)←DelegatingMethodAccessorImpl.invoke(DelegatingMethodAccessorImpl.java:43)←Method.invoke(Method.java:569)←AndroidLintWorkAction.invokeLintMainRunMethod(AndroidLintWorkAction.kt:103)←AndroidLintWorkAction.runLint(AndroidLintWorkAction.kt:90)←AndroidLintWorkAction.execute(AndroidLintWorkAction.kt:64)←DefaultWorkerServer.execute(DefaultWorkerServer.java:68)←NoIsolationWorkerFactory$1$1.create(NoIsolationWorkerFactory.java:64)←NoIsolationWorkerFactory$1$1.create(NoIsolationWorkerFactory.java:61)←ClassLoaderUtils.executeInClassloader(ClassLoaderUtils.java:102)←NoIsolationWorkerFactory$1.lambda$execute$0(NoIsolationWorkerFactory.java:61)←AbstractWorker$1.call(AbstractWorker.java:44)←AbstractWorker$1.call(AbstractWorker.java:41)←DefaultBuildOperationRunner$CallableBuildOperationWorker.execute(DefaultBuildOperationRunner.java:210)←DefaultBuildOperationRunner$CallableBuildOperationWorker.execute(DefaultBuildOperationRunner.java:205)←DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:67)←DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:60)←DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:167)←DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:60)←DefaultBuildOperationRunner.call(DefaultBuildOperationRunner.java:54)←AbstractWorker.executeWrappedInBuildOperation(AbstractWorker.java:41)←NoIsolationWorkerFactory$1.execute(NoIsolationWorkerFactory.java:58)←DefaultWorkerExecutor.lambda$submitWork$0(DefaultWorkerExecutor.java:174)←FutureTask.run(FutureTask.java:264)←DefaultConditionalExecutionQueue$ExecutionRunner.runExecution(DefaultConditionalExecutionQueue.java:191)←DefaultConditionalExecutionQueue$ExecutionRunner.access$500(DefaultConditionalExecutionQueue.java:112)←DefaultConditionalExecutionQueue$ExecutionRunner$1.run(DefaultConditionalExecutionQueue.java:168)←Factories$1.create(Factories.java:30)←DefaultWorkerLeaseService.lambda$withLocksAcquired$0(DefaultWorkerLeaseService.java:280)←ResourceLockStatistics$1.measure(ResourceLockStatistics.java:43)←DefaultWorkerLeaseService.withLocksAcquired(DefaultWorkerLeaseService.java:278)←DefaultWorkerLeaseService.withLocks(DefaultWorkerLeaseService.java:270)←DefaultWorkerLeaseService.runAsWorkerThread(DefaultWorkerLeaseService.java:129)←DefaultWorkerLeaseService.runAsWorkerThread(DefaultWorkerLeaseService.java:134)←DefaultConditionalExecutionQueue$ExecutionRunner.runBatch(DefaultConditionalExecutionQueue.java:163)←DefaultConditionalExecutionQueue$ExecutionRunner.run(DefaultConditionalExecutionQueue.java:125)←Executors$RunnableAdapter.call(Executors.java:539)←FutureTask.run(FutureTask.java:264)←ExecutorPolicy$CatchAndRecordFailures.onExecute(ExecutorPolicy.java:64)←AbstractManagedExecutor$1.run(AbstractManagedExecutor.java:47)←ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1136)←ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:635)←Thread.run(Thread.java:840)\`
+
+     You can run with --stacktrace or set environment variable \`LINT_PRINT_STACKTRACE=true\` to dump a full stacktrace to stdout.
+     Stack: `RuntimeException:LintDriver$Companion.handleDetectorError(LintDriver.kt:3603)←LintDriver$Companion.handleDetectorError$default(LintDriver.kt:3468)←LintDriver$Companion.handleDetectorError(LintDriver.kt:3464)←LintDriver$analyzeOnly$1.invoke(LintDriver.kt:436)←LintDriver$analyzeOnly$1.invoke(LintDriver.kt:431)←LintDriver.doAnalyze(LintDriver.kt:490)←LintDriver.analyzeOnly(LintDriver.kt:431)←LintCliClient$analyzeOnly$1.invoke(LintCliClient.kt:265)←LintCliClient$analyzeOnly$1.invoke(LintCliClient.kt:262)←LintCliClient.run(LintCliClient.kt:311)←LintCliClient.analyzeOnly(LintCliClient.kt:262)←Main.run(Main.java:1786)←Main.run(Main.java:287)←NativeMethodAccessorImpl.invoke0(NativeMethodAccessorImpl.java:-2)←NativeMethodAccessorImpl.invoke(NativeMethodAccessorImpl.java:77)←DelegatingMethodAccessorImpl.invoke(DelegatingMethodAccessorImpl.java:43)←Method.invoke(Method.java:569)←AndroidLintWorkAction.invokeLintMainRunMethod(AndroidLintWorkAction.kt:103)←AndroidLintWorkAction.runLint(AndroidLintWorkAction.kt:90)←AndroidLintWorkAction.execute(AndroidLintWorkAction.kt:64)←DefaultWorkerServer.execute(DefaultWorkerServer.java:68)←NoIsolationWorkerFactory$1$1.create(NoIsolationWorkerFactory.java:64)←NoIsolationWorkerFactory$1$1.create(NoIsolationWorkerFactory.java:61)←ClassLoaderUtils.executeInClassloader(ClassLoaderUtils.java:102)←NoIsolationWorkerFactory$1.lambda$execute$0(NoIsolationWorkerFactory.java:61)←AbstractWorker$1.call(AbstractWorker.java:44)←AbstractWorker$1.call(AbstractWorker.java:41)←DefaultBuildOperationRunner$CallableBuildOperationWorker.execute(DefaultBuildOperationRunner.java:210)←DefaultBuildOperationRunner$CallableBuildOperationWorker.execute(DefaultBuildOperationRunner.java:205)←DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:67)←DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:60)←DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:167)←DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:60)←DefaultBuildOperationRunner.call(DefaultBuildOperationRunner.java:54)←AbstractWorker.executeWrappedInBuildOperation(AbstractWorker.java:41)←NoIsolationWorkerFactory$1.execute(NoIsolationWorkerFactory.java:58)←DefaultWorkerExecutor.lambda$submitWork$0(DefaultWorkerExecutor.java:174)←FutureTask.run(FutureTask.java:264)←DefaultConditionalExecutionQueue$ExecutionRunner.runExecution(DefaultConditionalExecutionQueue.java:191)←DefaultConditionalExecutionQueue$ExecutionRunner.access$500(DefaultConditionalExecutionQueue.java:112)←DefaultConditionalExecutionQueue$ExecutionRunner$1.run(DefaultConditionalExecutionQueue.java:168)←Factories$1.create(Factories.java:30)←DefaultWorkerLeaseService.lambda$withLocksAcquired$0(DefaultWorkerLeaseService.java:280)←ResourceLockStatistics$1.measure(ResourceLockStatistics.java:43)←DefaultWorkerLeaseService.withLocksAcquired(DefaultWorkerLeaseService.java:278)←DefaultWorkerLeaseService.withLocks(DefaultWorkerLeaseService.java:270)←DefaultWorkerLeaseService.runAsWorkerThread(DefaultWorkerLeaseService.java:129)←DefaultWorkerLeaseService.runAsWorkerThread(DefaultWorkerLeaseService.java:134)←DefaultConditionalExecutionQueue$ExecutionRunner.runBatch(DefaultConditionalExecutionQueue.java:163)←DefaultConditionalExecutionQueue$ExecutionRunner.run(DefaultConditionalExecutionQueue.java:125)←Executors$RunnableAdapter.call(Executors.java:539)←FutureTask.run(FutureTask.java:264)←ExecutorPolicy$CatchAndRecordFailures.onExecute(ExecutorPolicy.java:64)←AbstractManagedExecutor$1.run(AbstractManagedExecutor.java:47)←ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1136)←ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:635)←Thread.run(Thread.java:840)`
+
+     You can run with --stacktrace or set environment variable `LINT_PRINT_STACKTRACE=true` to dump a full stacktrace to stdout.
+
+* Try:
+> Run with --stacktrace option to get the stack trace.
+> Run with --info or --debug option to get more log output.
+> Run with --scan to get full insights from a Build Scan (powered by Develocity).
+> Get more help at https://help.gradle.org.
+
+BUILD FAILED in 4m 24s
+Running Gradle task 'assembleRelease'...                          265.4s
+Gradle task assembleRelease failed with exit code 1
